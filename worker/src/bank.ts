@@ -773,11 +773,17 @@ export class Bank extends DurableObject<Env> {
     return this.apply(userId, amount, 'admin', ref, note, Math.floor(Date.now() / 1000));
   }
 
-  adminUsers(): { id: number; username: string | null; firstName: string; balance: number }[] {
+  adminUsers(): { id: number; username: string | null; firstName: string; balance: number; writeOk: boolean }[] {
     return this.sql
-      .exec('SELECT id, username, first_name, balance FROM users ORDER BY created_at DESC LIMIT 50')
+      .exec('SELECT id, username, first_name, balance, write_ok FROM users ORDER BY created_at DESC LIMIT 50')
       .toArray()
-      .map((r) => ({ id: Number(r.id), username: (r.username as string | null) ?? null, firstName: String(r.first_name), balance: Number(r.balance) }));
+      .map((r) => ({
+        id: Number(r.id),
+        username: (r.username as string | null) ?? null,
+        firstName: String(r.first_name),
+        balance: Number(r.balance),
+        writeOk: Boolean(r.write_ok),
+      }));
   }
 
   /**
