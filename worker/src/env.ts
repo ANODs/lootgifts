@@ -16,6 +16,12 @@ export interface Env {
   ADSGRAM_TASK_BLOCK: string;
   /** "1" lets the client confirm an ad itself when AdsGram's reward URL is unavailable. */
   ADS_CLIENT_CLAIM?: string;
+  /** Most GRAM all orders together may spend in one UTC day. */
+  MAX_GRAM_PER_DAY?: string;
+  /** How far above the quoted floor an order may still buy, basis points. */
+  MAX_SLIPPAGE_BPS?: string;
+  /** Telegram id that gets a message when a bought gift could not be delivered. */
+  OWNER_ID?: string;
 
   // Secrets
   BOT_TOKEN: string;

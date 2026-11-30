@@ -91,10 +91,21 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
     return json(await syncMarket(env));
   }
 
-  if (path === '/admin/stats' && method === 'GET') {
+  if (path.startsWith('/admin/')) {
     const key = req.headers.get('X-Setup-Key') ?? '';
     if (!env.WEBHOOK_SECRET || !safeEqual(key, env.WEBHOOK_SECRET)) return fail('forbidden', 403);
-    return json(await bank(env).stats());
+    if (path === '/admin/stats' && method === 'GET') {
+      return json(await bank(env).stats());
+    }
+    if (path === '/admin/orders' && method === 'GET') {
+      return json({ orders: await bank(env).adminOrders(url.searchParams.get('status') ?? undefined) });
+    }
+    if (path === '/admin/credit' && method === 'POST') {
+      const b = await req.json<{ userId: number; amount: number; ref: string; note?: string }>();
+      const r = await bank(env).adminCredit(b.userId, b.amount, String(b.ref), b.note ?? 'Корректировка');
+      return r ? json(r) : fail('bad_request', 400);
+    }
+    return fail('not_found', 404);
   }
 
   // --- AdsGram reward URL: /adsgram/reward/<ADSGRAM_SECRET>?userid=[userId] ---
@@ -117,7 +128,7 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
   }
 
   if (path === '/api/market' && method === 'GET') {
-    return json(await readMarket(env), 200, { 'Cache-Control': 'public, max-age=60' });
+    return json(await readMarket(env), 200, { 'Cache-Control': 'public, max-age=30' });
   }
 
   if (path === '/api/auth' && method === 'POST') {
@@ -147,6 +158,25 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
   if (path === '/api/ads/start' && method === 'POST') {
     const r = await bank(env).adStart(uid, adLimits(env));
     return json(r, r.ok ? 200 : 429);
+  }
+
+  if (path === '/api/orders' && method === 'GET') {
+    return json({ orders: await bank(env).orders(uid) });
+  }
+
+  if ((path === '/api/market/buy' || path === '/api/market/lucky') && method === 'POST') {
+    const body = await req
+      .json<{ collectionId?: string; stake?: number; key?: string }>()
+      .catch(() => ({}) as { collectionId?: string; stake?: number; key?: string });
+    const key = String(body.key ?? '');
+    if (!/^[A-Za-z0-9_-]{8,64}$/.test(key)) return fail('bad_key', 400);
+    if (typeof body.collectionId !== 'string') return fail('bad_item', 400);
+    const r =
+      path === '/api/market/buy'
+        ? await bank(env).placeBuy(uid, body.collectionId, key)
+        : await bank(env).placeLucky(uid, body.collectionId, Number(body.stake), key);
+    if (!r.ok) return fail(r.code, r.code === 'no_funds' ? 402 : 409, r.message);
+    return json(r.value);
   }
 
   // Fallback while AdsGram's server-side reward URL is not enabled for the platform.

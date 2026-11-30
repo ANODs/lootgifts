@@ -13,6 +13,22 @@ async function botCall<T = unknown>(env: Env, method: string, body: unknown): Pr
   return data.result as T;
 }
 
+/** Best-effort message from the bot; never throws. */
+export async function notify(env: Env, chatId: number | string, html: string, button?: string): Promise<void> {
+  try {
+    await botCall(env, 'sendMessage', {
+      chat_id: chatId,
+      text: html,
+      parse_mode: 'HTML',
+      ...(button
+        ? { reply_markup: { inline_keyboard: [[{ text: button, web_app: { url: appUrl(env, 'profile') } }]] } }
+        : {}),
+    });
+  } catch (e) {
+    console.error('notify', chatId, e);
+  }
+}
+
 function appUrl(env: Env, startParam?: string): string {
   const url = new URL(env.WEB_URL);
   if (startParam) url.searchParams.set('startapp', startParam);

@@ -1,8 +1,11 @@
 import type {
   ApiUser,
   AuthResponse,
+  BuyResponse,
   LedgerResponse,
+  LuckyResponse,
   MarketResponse,
+  OrdersResponse,
   PublicConfig,
 } from '@lootgifts/shared/api';
 import { tg } from './tg';
@@ -78,4 +81,15 @@ export const api = {
     }
   },
   adClaim: () => request<{ credited: boolean; balance: number }>('/api/ads/claim', { method: 'POST' }),
+  orders: () => request<OrdersResponse>('/api/orders'),
+  buy: (collectionId: string, key: string) =>
+    request<BuyResponse>('/api/market/buy', { method: 'POST', body: JSON.stringify({ collectionId, key }) }),
+  lucky: (collectionId: string, stake: number, key: string) =>
+    request<LuckyResponse>('/api/market/lucky', { method: 'POST', body: JSON.stringify({ collectionId, stake, key }) }),
 };
+
+/** Idempotency key: a retried tap with the same key never pays twice. */
+export function newKey(): string {
+  const b = crypto.getRandomValues(new Uint8Array(12));
+  return [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
+}

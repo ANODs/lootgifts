@@ -74,6 +74,50 @@ export interface MarketItem {
   /** Total supply of the collection. */
   supply: number;
   isNew: boolean;
+  /** The prize fund can pay for this gift right now. */
+  inStock?: boolean;
+}
+
+export type OrderStatus =
+  | 'queued' //      tickets taken, looking for a listing on Portals
+  | 'bought' //      gift bought on Portals, about to be sent
+  | 'sending' //     sent to Telegram, waiting for confirmation
+  | 'delivered' //   arrived in the player's Telegram
+  | 'refunded' //    could not buy; tickets returned
+  | 'attention'; //  bought but not delivered; needs a human
+
+export interface ApiOrder {
+  id: string;
+  kind: 'buy' | 'lucky';
+  slug: string;
+  name: string;
+  image: string;
+  priceTickets: number;
+  status: OrderStatus;
+  /** Gift number in its collection, once bought. */
+  giftNumber: number | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface OrdersResponse {
+  orders: ApiOrder[];
+}
+
+export interface BuyResponse {
+  order: ApiOrder;
+  balance: number;
+}
+
+export interface LuckyResponse {
+  won: boolean;
+  /** Uniform roll in [0, rollSpace); the player wins when roll < chanceRoll. */
+  roll: number;
+  chanceRoll: number;
+  rollSpace: number;
+  stake: number;
+  balance: number;
+  order: ApiOrder | null;
 }
 
 export interface MarketResponse {

@@ -3,10 +3,34 @@
 // balance change and its ledger row atomic, so balances cannot double-spend.
 
 import { DurableObject } from 'cloudflare:workers';
-import type { ApiUser, LedgerEntry, LedgerKind } from '@lootgifts/shared/api';
+import type {
+  ApiOrder,
+  ApiUser,
+  LedgerEntry,
+  LedgerKind,
+  LuckyResponse,
+  MarketResponse,
+  OrderStatus,
+} from '@lootgifts/shared/api';
+import { LUCKY_DEFAULTS, luckyQuote, ROLL_SPACE } from '@lootgifts/shared/luckyBuy';
+import { toMicros } from '@lootgifts/shared/pricing';
+import { maxGramMicros, microsToDecimal, SNAPSHOT_KEY, toItem, type Snapshot } from './catalog';
 import type { Env } from './env';
 import type { TelegramUser } from './crypto';
 import { randomId } from './crypto';
+import { portals, PortalsError, PORTALS_GAP_MS, sleep } from './portals';
+import { notify } from './telegram';
+
+export class OrderError extends Error {
+  constructor(
+    public code: 'not_found' | 'out_of_stock' | 'daily_limit' | 'no_funds' | 'bad_stake' | 'no_user',
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+type Placed<T> = { ok: true; value: T } | { ok: false; code: OrderError['code']; message: string };
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS users (
@@ -42,7 +66,48 @@ CREATE TABLE IF NOT EXISTS kv (
   k TEXT PRIMARY KEY,
   v TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS orders (
+  id            TEXT    PRIMARY KEY,
+  user_id       INTEGER NOT NULL,
+  kind          TEXT    NOT NULL,           -- buy | lucky
+  key           TEXT    NOT NULL,           -- client idempotency key
+  collection_id TEXT    NOT NULL,
+  slug          TEXT    NOT NULL,
+  name          TEXT    NOT NULL,
+  price_tickets INTEGER NOT NULL,           -- tickets charged for this order
+  max_gram      INTEGER NOT NULL,           -- micro-GRAM we may pay for the gift
+  fee_gram      INTEGER NOT NULL,           -- micro-GRAM Portals charges to send it
+  paid_gram     INTEGER,
+  nft_id        TEXT,
+  gift_number   INTEGER,
+  withdrawal_id INTEGER,
+  attempts      INTEGER NOT NULL DEFAULT 0,
+  status        TEXT    NOT NULL,
+  note          TEXT,
+  next_at       INTEGER NOT NULL,
+  created_at    INTEGER NOT NULL,
+  updated_at    INTEGER NOT NULL,
+  UNIQUE (user_id, key)
+);
+CREATE INDEX IF NOT EXISTS orders_user   ON orders(user_id, created_at);
+CREATE INDEX IF NOT EXISTS orders_active ON orders(status, next_at);
+CREATE TABLE IF NOT EXISTS lucky (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id       INTEGER NOT NULL,
+  key           TEXT    NOT NULL,
+  collection_id TEXT    NOT NULL,
+  price_tickets INTEGER NOT NULL,
+  stake         INTEGER NOT NULL,
+  chance_roll   INTEGER NOT NULL,
+  roll          INTEGER NOT NULL,
+  won           INTEGER NOT NULL,
+  order_id      TEXT,
+  ts            INTEGER NOT NULL,
+  UNIQUE (user_id, key)
+);
 `;
+
+const ACTIVE = `('queued','bought','sending')`;
 
 type Row = Record<string, SqlStorageValue>;
 
@@ -305,6 +370,363 @@ export class Bank extends DurableObject<Env> {
     return { viewsToday: a.views, lastAt: a.lastAt };
   }
 
+  // --- Market and prize fund ---------------------------------------------
+
+  private snapshot(): Snapshot | null {
+    const raw = this.getKv(SNAPSHOT_KEY);
+    return raw ? (JSON.parse(raw) as Snapshot) : null;
+  }
+
+  setFund(balanceGram: string): void {
+    this.setKv('fund', String(toMicros(balanceGram) || 0));
+  }
+
+  /** Portals balance minus what open orders may still spend, micro-GRAM. */
+  private available(): number {
+    const fund = Number(this.getKv('fund') ?? 0);
+    const r = this.sql
+      .exec(
+        `SELECT COALESCE(SUM(CASE WHEN status = 'queued' THEN max_gram + fee_gram
+                                  WHEN status = 'bought' THEN fee_gram ELSE 0 END), 0) AS n
+         FROM orders WHERE status IN ${ACTIVE}`,
+      )
+      .one();
+    return fund - Number(r.n);
+  }
+
+  /** GRAM spent or reserved today, micro-GRAM. */
+  private spentToday(nowSec: number): number {
+    const dayStart = Math.floor(nowSec / 86_400) * 86_400;
+    const r = this.sql
+      .exec(
+        `SELECT COALESCE(SUM(COALESCE(paid_gram, max_gram) + fee_gram), 0) AS n FROM orders
+         WHERE created_at >= ? AND status NOT IN ('refunded')`,
+        dayStart,
+      )
+      .one();
+    return Number(r.n);
+  }
+
+  market(): MarketResponse {
+    const s = this.snapshot();
+    if (!s) return { updatedAt: 0, gramUsd: '0', items: [] };
+    const available = this.available();
+    const dayLeft = toMicros(this.env.MAX_GRAM_PER_DAY ?? '20') - this.spentToday(Math.floor(Date.now() / 1000));
+    const fee = toMicros(s.withdrawalFee ?? '0.45');
+    const items = s.items
+      .map((i) => {
+        const need = maxGramMicros(i.floor, this.env) + fee;
+        return { ...toItem(s, i, this.env), inStock: need <= available && need <= dayLeft };
+      })
+      .filter((i) => i.priceTickets > 0);
+    return { updatedAt: s.updatedAt, gramUsd: s.gramUsd, items };
+  }
+
+  // --- Orders ------------------------------------------------------------
+
+  private toOrder(r: Row): ApiOrder {
+    return {
+      id: String(r.id),
+      kind: r.kind as ApiOrder['kind'],
+      slug: String(r.slug),
+      name: String(r.name),
+      image: `https://fragment.com/file/gifts/${encodeURIComponent(String(r.slug))}/thumb.webp`,
+      priceTickets: Number(r.price_tickets),
+      status: r.status as OrderStatus,
+      giftNumber: r.gift_number === null ? null : Number(r.gift_number),
+      createdAt: Number(r.created_at),
+      updatedAt: Number(r.updated_at),
+    };
+  }
+
+  orders(userId: number, limit = 30): ApiOrder[] {
+    return this.sql
+      .exec('SELECT * FROM orders WHERE user_id = ? ORDER BY created_at DESC LIMIT ?', userId, limit)
+      .toArray()
+      .map((r) => this.toOrder(r));
+  }
+
+  /** Checks that the fund can pay for a gift; returns what the order may spend. */
+  private quote(collectionId: string, nowSec: number) {
+    const s = this.snapshot();
+    const i = s?.items.find((x) => x.id === collectionId);
+    if (!s || !i) throw new OrderError('not_found', 'Такого подарка нет в маркете.');
+    const item = toItem(s, i, this.env);
+    const maxGram = maxGramMicros(i.floor, this.env);
+    const fee = toMicros(s.withdrawalFee ?? '0.45');
+    if (maxGram + fee > this.available()) {
+      throw new OrderError('out_of_stock', 'Этот подарок сейчас закончился. Загляните позже.');
+    }
+    if (this.spentToday(nowSec) + maxGram + fee > toMicros(this.env.MAX_GRAM_PER_DAY ?? '20')) {
+      throw new OrderError('daily_limit', 'Подарки на сегодня разобраны. Новые появятся завтра.');
+    }
+    return { item, maxGram, fee };
+  }
+
+  private insertOrder(
+    userId: number,
+    kind: 'buy' | 'lucky',
+    key: string,
+    q: ReturnType<Bank['quote']>,
+    priceTickets: number,
+    nowSec: number,
+  ): string {
+    const id = randomId(9);
+    this.sql.exec(
+      `INSERT INTO orders (id, user_id, kind, key, collection_id, slug, name, price_tickets, max_gram,
+                           fee_gram, status, next_at, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?)`,
+      id,
+      userId,
+      kind,
+      key,
+      q.item.id,
+      q.item.slug,
+      q.item.name,
+      priceTickets,
+      q.maxGram,
+      q.fee,
+      nowSec,
+      nowSec,
+      nowSec,
+    );
+    return id;
+  }
+
+  private kick(): void {
+    // Let the alarm handler pick the order up right away.
+    void this.ctx.storage.setAlarm(Date.now() + 50);
+  }
+
+  placeBuy(
+    userId: number,
+    collectionId: string,
+    key: string,
+    nowSec = Math.floor(Date.now() / 1000),
+  ): Placed<{ order: ApiOrder; balance: number }> {
+    const existing = this.sql.exec('SELECT * FROM orders WHERE user_id = ? AND key = ?', userId, key).toArray()[0];
+    if (existing) return { ok: true, value: { order: this.toOrder(existing), balance: this.me(userId)?.balance ?? 0 } };
+    try {
+      const q = this.quote(collectionId, nowSec);
+      const result = this.ctx.storage.transactionSync(() => {
+        const id = this.insertOrder(userId, 'buy', key, q, q.item.priceTickets, nowSec);
+        const r = this.applyInTx(userId, -q.item.priceTickets, 'market_buy', id, q.item.name, nowSec);
+        return { id, balance: r.balance };
+      });
+      this.kick();
+      const row = this.sql.exec('SELECT * FROM orders WHERE id = ?', result.id).one();
+      return { ok: true, value: { order: this.toOrder(row), balance: result.balance } };
+    } catch (e) {
+      return this.placeError(e);
+    }
+  }
+
+  placeLucky(
+    userId: number,
+    collectionId: string,
+    stake: number,
+    key: string,
+    nowSec = Math.floor(Date.now() / 1000),
+  ): Placed<LuckyResponse> {
+    const prev = this.sql.exec('SELECT * FROM lucky WHERE user_id = ? AND key = ?', userId, key).toArray()[0];
+    if (prev) {
+      const order = prev.order_id
+        ? this.sql.exec('SELECT * FROM orders WHERE id = ?', prev.order_id).toArray()[0]
+        : undefined;
+      return {
+        ok: true,
+        value: {
+          won: Boolean(prev.won),
+          roll: Number(prev.roll),
+          chanceRoll: Number(prev.chance_roll),
+          rollSpace: ROLL_SPACE,
+          stake: Number(prev.stake),
+          balance: this.me(userId)?.balance ?? 0,
+          order: order ? this.toOrder(order) : null,
+        },
+      };
+    }
+    try {
+      // The fund must be able to pay even when the player wins.
+      const q = this.quote(collectionId, nowSec);
+      const lq = luckyQuote(q.item.priceTickets, stake, LUCKY_DEFAULTS);
+      if (!lq) throw new OrderError('bad_stake', 'Ставка вне допустимых границ.');
+      const roll = crypto.getRandomValues(new Uint32Array(1))[0] % ROLL_SPACE;
+      const won = roll < lq.chanceRoll;
+      const out = this.ctx.storage.transactionSync(() => {
+        const luckyRef = `${userId}:${key}`;
+        const r = this.applyInTx(userId, -stake, 'lucky_buy', luckyRef, `Лаки-бай: ${q.item.name}`, nowSec);
+        // A won order is worth the full price: if the gift cannot be bought, that is what comes back.
+        const orderId = won ? this.insertOrder(userId, 'lucky', key, q, q.item.priceTickets, nowSec) : null;
+        this.sql.exec(
+          `INSERT INTO lucky (user_id, key, collection_id, price_tickets, stake, chance_roll, roll, won, order_id, ts)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          userId,
+          key,
+          collectionId,
+          q.item.priceTickets,
+          stake,
+          lq.chanceRoll,
+          roll,
+          won ? 1 : 0,
+          orderId,
+          nowSec,
+        );
+        return { balance: r.balance, orderId };
+      });
+      if (won) this.kick();
+      const order = out.orderId ? this.toOrder(this.sql.exec('SELECT * FROM orders WHERE id = ?', out.orderId).one()) : null;
+      return {
+        ok: true,
+        value: { won, roll, chanceRoll: lq.chanceRoll, rollSpace: ROLL_SPACE, stake, balance: out.balance, order },
+      };
+    } catch (e) {
+      return this.placeError(e);
+    }
+  }
+
+  private placeError(e: unknown): { ok: false; code: OrderError['code']; message: string } {
+    if (e instanceof OrderError) return { ok: false, code: e.code, message: e.message };
+    if (e instanceof InsufficientFunds) return { ok: false, code: 'no_funds', message: 'Не хватает билетов.' };
+    throw e;
+  }
+
+  // --- Fulfilment (runs in the alarm, one Portals call at a time) ----------
+
+  private setOrder(id: string, fields: Record<string, SqlStorageValue>, nowSec: number): void {
+    const keys = Object.keys(fields);
+    this.sql.exec(
+      `UPDATE orders SET ${keys.map((k) => `${k} = ?`).join(', ')}, updated_at = ? WHERE id = ?`,
+      ...keys.map((k) => fields[k]),
+      nowSec,
+      id,
+    );
+  }
+
+  private refund(o: Row, reason: string, nowSec: number): void {
+    this.ctx.storage.transactionSync(() => {
+      this.setOrder(String(o.id), { status: 'refunded', note: reason }, nowSec);
+      // Buy orders return the price paid; a won Lucky Buy returns the full value of the prize.
+      this.applyInTx(Number(o.user_id), Number(o.price_tickets), 'refund', String(o.id), `Возврат: ${o.name}`, nowSec);
+    });
+  }
+
+  private async attention(o: Row, reason: string, nowSec: number): Promise<void> {
+    this.setOrder(String(o.id), { status: 'attention', note: reason }, nowSec);
+    if (this.env.OWNER_ID) {
+      await notify(
+        this.env,
+        this.env.OWNER_ID,
+        `⚠️ Заказ <code>${o.id}</code> (${o.name}) куплен, но не доставлен игроку ${o.user_id}.\n${reason}`,
+      );
+    }
+  }
+
+  /** One step of one order. Returns after at most two Portals calls. */
+  private async step(o: Row, nowSec: number): Promise<void> {
+    const id = String(o.id);
+    const attempts = Number(o.attempts);
+    const env = this.env;
+
+    if (o.status === 'queued') {
+      if (attempts >= 8) return this.refund(o, 'no_listing', nowSec);
+      const maxPrice = microsToDecimal(Number(o.max_gram));
+      const listings = (await portals.cheapest(env, String(o.collection_id), maxPrice)).filter(
+        (n) =>
+          n.price &&
+          toMicros(n.price) <= Number(o.max_gram) &&
+          (!n.unlocks_at || Date.parse(n.unlocks_at) <= Date.now()),
+      );
+      if (!listings.length) {
+        this.setOrder(id, { attempts: attempts + 1, next_at: nowSec + 60 }, nowSec);
+        return;
+      }
+      const pick = listings[0];
+      await sleep(PORTALS_GAP_MS);
+      const r = await portals.buy(env, pick.id, pick.price!);
+      if (r.total_purchased >= 1) {
+        this.setOrder(
+          id,
+          {
+            status: 'bought',
+            nft_id: pick.id,
+            gift_number: pick.external_collection_number,
+            paid_gram: toMicros(pick.price!),
+            attempts: 0,
+            next_at: nowSec,
+          },
+          nowSec,
+        );
+        const fund = Number(this.getKv('fund') ?? 0);
+        this.setKv('fund', String(fund - toMicros(pick.price!)));
+      } else {
+        // Someone was faster or the price moved: look again shortly.
+        this.setOrder(id, { attempts: attempts + 1, next_at: nowSec + 3 }, nowSec);
+      }
+      return;
+    }
+
+    if (o.status === 'bought') {
+      if (attempts >= 5) return this.attention(o, 'withdraw failed 5 times', nowSec);
+      const wid = await portals.withdraw(env, String(o.nft_id), Number(o.user_id));
+      this.setOrder(id, { status: 'sending', withdrawal_id: wid, next_at: nowSec + 15 }, nowSec);
+      const fund = Number(this.getKv('fund') ?? 0);
+      this.setKv('fund', String(fund - Number(o.fee_gram)));
+      return;
+    }
+
+    if (o.status === 'sending') {
+      const s = await portals.withdrawalStatus(env, Number(o.withdrawal_id));
+      if (s.status === 'completed') {
+        this.setOrder(id, { status: 'delivered', note: null }, nowSec);
+        await notify(
+          env,
+          Number(o.user_id),
+          `🎁 <b>${o.name} #${o.gift_number}</b> уже у вас в Telegram — загляните в профиль, раздел «Подарки».`,
+          'Мои подарки',
+        );
+        return;
+      }
+      if (s.status === 'recovered' || s.status === 'errored') {
+        // The gift came back to our Portals account; try sending it again.
+        this.setOrder(id, { status: 'bought', attempts: attempts + 1, note: s.details ?? s.status, next_at: nowSec + 30 }, nowSec);
+        return;
+      }
+      const age = nowSec - Number(o.updated_at);
+      if (age > 6 * 3600) return this.attention(o, `withdrawal ${o.withdrawal_id} stuck: ${s.status}`, nowSec);
+      this.setOrder(id, { next_at: nowSec + 30 }, nowSec);
+    }
+  }
+
+  async alarm(): Promise<void> {
+    const deadline = Date.now() + 20_000;
+    for (;;) {
+      const nowSec = Math.floor(Date.now() / 1000);
+      const o = this.sql
+        .exec(`SELECT * FROM orders WHERE status IN ${ACTIVE} AND next_at <= ? ORDER BY next_at LIMIT 1`, nowSec)
+        .toArray()[0];
+      if (!o || Date.now() > deadline) break;
+      try {
+        await this.step(o, nowSec);
+      } catch (e) {
+        console.error('order step', o.id, o.status, e);
+        if (e instanceof PortalsError && (e.status === 401 || e.status === 403) && o.status === 'queued') {
+          // Key without write access, banned or expired: nothing will succeed, give the tickets back.
+          this.refund(o, `portals ${e.code}`, nowSec);
+        } else {
+          this.setOrder(String(o.id), { attempts: Number(o.attempts) + 1, next_at: nowSec + 30 }, nowSec);
+        }
+      }
+      await sleep(PORTALS_GAP_MS);
+    }
+    const next = this.sql
+      .exec(`SELECT MIN(next_at) AS t FROM orders WHERE status IN ${ACTIVE}`)
+      .one().t as number | null;
+    if (next !== null) {
+      await this.ctx.storage.setAlarm(Math.max(Date.now() + PORTALS_GAP_MS, Number(next) * 1000));
+    }
+  }
+
   getKv(key: string): string | null {
     const r = this.sql.exec('SELECT v FROM kv WHERE k = ?', key).toArray()[0];
     return r ? String(r.v) : null;
@@ -318,12 +740,28 @@ export class Bank extends DurableObject<Env> {
     );
   }
 
+  /** Manual correction by the owner; ref makes a retried call harmless. */
+  adminCredit(userId: number, amount: number, ref: string, note: string): ApplyResult | null {
+    if (!this.userRow(userId) || !Number.isSafeInteger(amount) || amount === 0) return null;
+    return this.apply(userId, amount, 'admin', ref, note, Math.floor(Date.now() / 1000));
+  }
+
+  adminOrders(status?: string): (ApiOrder & { userId: number; note: string | null })[] {
+    const rows = status
+      ? this.sql.exec('SELECT * FROM orders WHERE status = ? ORDER BY created_at DESC LIMIT 100', status).toArray()
+      : this.sql.exec('SELECT * FROM orders ORDER BY created_at DESC LIMIT 100').toArray();
+    return rows.map((r) => ({ ...this.toOrder(r), userId: Number(r.user_id), note: (r.note as string | null) ?? null }));
+  }
+
   stats() {
     const one = (q: string) => Number(this.sql.exec(q).toArray()[0]?.n ?? 0);
     return {
       users: one('SELECT COUNT(*) AS n FROM users'),
       ledgerRows: one('SELECT COUNT(*) AS n FROM ledger'),
       ticketsInCirculation: one('SELECT COALESCE(SUM(balance), 0) AS n FROM users'),
+      fundGram: microsToDecimal(Math.max(0, Number(this.getKv('fund') ?? 0))),
+      availableGram: microsToDecimal(Math.max(0, this.available())),
+      activeOrders: one(`SELECT COUNT(*) AS n FROM orders WHERE status IN ${ACTIVE}`),
       dbBytes: this.sql.databaseSize,
     };
   }

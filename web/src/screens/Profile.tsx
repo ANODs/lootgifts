@@ -1,8 +1,72 @@
 import { useEffect, useState } from 'react';
-import type { LedgerEntry, LedgerKind } from '@lootgifts/shared/api';
+import type { ApiOrder, LedgerEntry, LedgerKind, OrderStatus } from '@lootgifts/shared/api';
 import { api } from '../api';
 import { useStore } from '../store';
-import { BalanceStub, Screen } from '../ui';
+import { BalanceStub, Pill, Screen } from '../ui';
+
+const ORDER_STATUS: Record<OrderStatus, { label: string; tone: 'muted' | 'hot' | 'win' | 'ticket' }> = {
+  queued: { label: 'Покупаем', tone: 'ticket' },
+  bought: { label: 'Куплен', tone: 'ticket' },
+  sending: { label: 'Отправляем', tone: 'ticket' },
+  delivered: { label: 'В Telegram', tone: 'win' },
+  refunded: { label: 'Билеты возвращены', tone: 'muted' },
+  attention: { label: 'Решаем вручную', tone: 'hot' },
+};
+const ACTIVE: OrderStatus[] = ['queued', 'bought', 'sending'];
+
+function Orders() {
+  const status = useStore((s) => s.status);
+  const [orders, setOrders] = useState<ApiOrder[] | null>(null);
+
+  useEffect(() => {
+    if (status !== 'ready') return;
+    let stop = false;
+    let timer = 0;
+    const load = async () => {
+      try {
+        const r = await api.orders();
+        if (stop) return;
+        setOrders(r.orders);
+        // Follow a gift on its way; stop polling once nothing is moving.
+        if (r.orders.some((o) => ACTIVE.includes(o.status))) timer = window.setTimeout(load, 4000);
+      } catch {
+        if (!stop) setOrders((o) => o ?? []);
+      }
+    };
+    load();
+    return () => {
+      stop = true;
+      clearTimeout(timer);
+    };
+  }, [status]);
+
+  if (!orders || orders.length === 0) return null;
+  return (
+    <section className="flex flex-col gap-2">
+      <div className="eyebrow px-1">Мои подарки</div>
+      <ul className="flex flex-col gap-2">
+        {orders.map((o) => {
+          const s = ORDER_STATUS[o.status];
+          return (
+            <li key={o.id} className="flex items-center gap-3 rounded-card border border-line bg-panel p-2.5">
+              <img src={o.image} alt="" className="size-14 shrink-0 rounded-xl bg-panel-2 object-contain" />
+              <div className="min-w-0 flex-1">
+                <div className="truncate font-bold">
+                  {o.name}
+                  {o.giftNumber ? <span className="num text-muted"> #{o.giftNumber}</span> : null}
+                </div>
+                <div className="num text-[12px] text-muted">
+                  {o.kind === 'lucky' ? 'Выигрыш в лаки-бай' : 'Покупка'} · {time.format(o.createdAt * 1000)}
+                </div>
+              </div>
+              <Pill tone={s.tone}>{s.label}</Pill>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
 
 const KIND_LABEL: Record<LedgerKind, string> = {
   welcome: 'Бонус',
@@ -51,6 +115,8 @@ export function Profile() {
       </div>
 
       <BalanceStub />
+
+      <Orders />
 
       <section className="flex flex-col gap-2">
         <div className="eyebrow px-1">История билетов</div>
