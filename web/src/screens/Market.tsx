@@ -3,6 +3,7 @@ import type { MarketItem, MarketResponse } from '@lootgifts/shared/api';
 import { luckyQuote, luckyStakeBounds, LUCKY_DEFAULTS } from '@lootgifts/shared/luckyBuy';
 import { formatTickets } from '@lootgifts/shared/pricing';
 import { api } from '../api';
+import { GiftAnimation } from '../GiftAnimation';
 import { useStore } from '../store';
 import { haptic } from '../tg';
 import { Pill, Screen, Sheet, TicketIcon, Tickets } from '../ui';
@@ -10,24 +11,7 @@ import { Pill, Screen, Sheet, TicketIcon, Tickets } from '../ui';
 type Sort = 'cheap' | 'expensive';
 
 function GiftImage({ item, className = '' }: { item: MarketItem; className?: string }) {
-  const [broken, setBroken] = useState(false);
-  if (broken) {
-    return (
-      <div className={`flex items-center justify-center text-4xl text-muted ${className}`} aria-hidden="true">
-        🎁
-      </div>
-    );
-  }
-  return (
-    <img
-      src={item.image}
-      alt=""
-      loading="lazy"
-      decoding="async"
-      onError={() => setBroken(true)}
-      className={`object-contain ${className}`}
-    />
-  );
+  return <GiftAnimation slug={item.slug} poster={item.image} className={className} />;
 }
 
 function GiftCard({ item, balance, onOpen }: { item: MarketItem; balance: number; onOpen: () => void }) {
