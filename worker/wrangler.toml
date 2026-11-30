@@ -36,6 +36,9 @@ WELCOME_TICKETS = "50"
 # AdsGram block ids; fill in once the platform for WEB_URL is approved.
 ADSGRAM_REWARD_BLOCK = "62828"
 ADSGRAM_TASK_BLOCK = ""
+# "1" opens buying and Lucky Buy. Portals turns on write access for the API key
+# on 2026-12-01 20:34 MSK; until then every gift shows as out of stock.
+ORDERS_ENABLED = "0"
 # Prize fund guards: GRAM all orders may spend per UTC day, and how far above
 # the quoted floor an order may still buy (basis points; must stay below PRICE_BUFFER_BPS).
 MAX_GRAM_PER_DAY = "20"

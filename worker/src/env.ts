@@ -16,6 +16,8 @@ export interface Env {
   ADSGRAM_TASK_BLOCK: string;
   /** "1" lets the client confirm an ad itself when AdsGram's reward URL is unavailable. */
   ADS_CLIENT_CLAIM?: string;
+  /** "1" opens buying and Lucky Buy; anything else shows every gift as out of stock. */
+  ORDERS_ENABLED?: string;
   /** Most GRAM all orders together may spend in one UTC day. */
   MAX_GRAM_PER_DAY?: string;
   /** How far above the quoted floor an order may still buy, basis points. */

@@ -383,6 +383,8 @@ export class Bank extends DurableObject<Env> {
 
   /** Portals balance minus what open orders may still spend, micro-GRAM. */
   private available(): number {
+    // While orders are switched off, nothing is in stock and nothing can be ordered.
+    if (this.env.ORDERS_ENABLED !== '1') return 0;
     const fund = Number(this.getKv('fund') ?? 0);
     const r = this.sql
       .exec(
