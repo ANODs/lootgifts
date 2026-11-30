@@ -51,6 +51,15 @@ export async function showRewarded(blockId: string): Promise<boolean> {
   } catch (e) {
     const r = e as Partial<ShowResult>;
     if (r && r.error === false) return false; // skipped
-    throw new Error(r?.description || 'Реклама сейчас недоступна. Попробуйте позже.');
+    // The SDK's own text is English and meant for the developer; log it, show players plain Russian.
+    console.warn('AdsGram:', r?.description);
+    const text = (r?.description ?? '').toLowerCase();
+    if (text.includes('not active') || text.includes('moderation')) {
+      throw new Error('Реклама подключается и заработает в течение дня.');
+    }
+    if (text.includes('no ad') || text.includes('not found') || text.includes('banner')) {
+      throw new Error('Сейчас нет подходящей рекламы. Попробуйте через пару минут.');
+    }
+    throw new Error('Реклама сейчас недоступна. Попробуйте позже.');
   }
 }
