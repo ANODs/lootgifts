@@ -100,6 +100,16 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
     if (path === '/admin/orders' && method === 'GET') {
       return json({ orders: await bank(env).adminOrders(url.searchParams.get('status') ?? undefined) });
     }
+    if (path === '/admin/users' && method === 'GET') {
+      return json({ users: await bank(env).adminUsers() });
+    }
+    if (path === '/admin/test-order' && method === 'POST') {
+      const b = await req.json<{ userId: number; notBefore: string; maxTotalGram: string }>();
+      const at = Math.floor(Date.parse(b.notBefore) / 1000);
+      if (!Number.isFinite(at)) return fail('bad_time', 400);
+      const r = await bank(env).adminTestOrder(Number(b.userId), at, String(b.maxTotalGram));
+      return r.ok ? json(r.value) : fail(r.code, 409, r.message);
+    }
     if (path === '/admin/credit' && method === 'POST') {
       const b = await req.json<{ userId: number; amount: number; ref: string; note?: string }>();
       const r = await bank(env).adminCredit(b.userId, b.amount, String(b.ref), b.note ?? 'Корректировка');

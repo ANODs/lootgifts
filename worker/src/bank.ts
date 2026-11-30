@@ -381,10 +381,16 @@ export class Bank extends DurableObject<Env> {
     this.setKv('fund', String(toMicros(balanceGram) || 0));
   }
 
+  private ordersOpen(): boolean {
+    if (this.env.ORDERS_ENABLED === '1') return true;
+    const at = Date.parse(this.env.ORDERS_OPEN_AT ?? '');
+    return Number.isFinite(at) && Date.now() >= at;
+  }
+
   /** Portals balance minus what open orders may still spend, micro-GRAM. */
-  private available(): number {
+  private available(ignoreSwitch = false): number {
     // While orders are switched off, nothing is in stock and nothing can be ordered.
-    if (this.env.ORDERS_ENABLED !== '1') return 0;
+    if (!ignoreSwitch && !this.ordersOpen()) return 0;
     const fund = Number(this.getKv('fund') ?? 0);
     const r = this.sql
       .exec(
@@ -449,14 +455,14 @@ export class Bank extends DurableObject<Env> {
   }
 
   /** Checks that the fund can pay for a gift; returns what the order may spend. */
-  private quote(collectionId: string, nowSec: number) {
+  private quote(collectionId: string, nowSec: number, ignoreSwitch = false) {
     const s = this.snapshot();
     const i = s?.items.find((x) => x.id === collectionId);
     if (!s || !i) throw new OrderError('not_found', 'Такого подарка нет в маркете.');
     const item = toItem(s, i, this.env);
     const maxGram = maxGramMicros(i.floor, this.env);
     const fee = toMicros(s.withdrawalFee ?? '0.45');
-    if (maxGram + fee > this.available()) {
+    if (maxGram + fee > this.available(ignoreSwitch)) {
       throw new OrderError('out_of_stock', 'Этот подарок сейчас закончился. Загляните позже.');
     }
     if (this.spentToday(nowSec) + maxGram + fee > toMicros(this.env.MAX_GRAM_PER_DAY ?? '20')) {
@@ -746,6 +752,43 @@ export class Bank extends DurableObject<Env> {
   adminCredit(userId: number, amount: number, ref: string, note: string): ApplyResult | null {
     if (!this.userRow(userId) || !Number.isSafeInteger(amount) || amount === 0) return null;
     return this.apply(userId, amount, 'admin', ref, note, Math.floor(Date.now() / 1000));
+  }
+
+  adminUsers(): { id: number; username: string | null; firstName: string; balance: number }[] {
+    return this.sql
+      .exec('SELECT id, username, first_name, balance FROM users ORDER BY created_at DESC LIMIT 50')
+      .toArray()
+      .map((r) => ({ id: Number(r.id), username: (r.username as string | null) ?? null, firstName: String(r.first_name), balance: Number(r.balance) }));
+  }
+
+  /**
+   * Owner's test purchase: the cheapest gift the fund can pay for, sent to `userId`,
+   * paid with tickets credited for the purpose, executed no earlier than notBeforeSec.
+   * Works while orders are still switched off for players.
+   */
+  adminTestOrder(userId: number, notBeforeSec: number, maxTotalGram: string): Placed<{ order: ApiOrder }> {
+    const nowSec = Math.floor(Date.now() / 1000);
+    const s = this.snapshot();
+    if (!s || !this.userRow(userId)) return { ok: false, code: 'no_user', message: 'no snapshot or user' };
+    const fee = toMicros(s.withdrawalFee ?? '0.45');
+    const cap = toMicros(maxTotalGram);
+    const pick = s.items.find((i) => maxGramMicros(i.floor, this.env) + fee <= Math.min(cap, this.available(true)));
+    if (!pick) return { ok: false, code: 'out_of_stock', message: 'nothing fits the cap and the fund' };
+    try {
+      const q = this.quote(pick.id, nowSec, true);
+      const key = `owner-test-${notBeforeSec}`;
+      const id = this.ctx.storage.transactionSync(() => {
+        this.applyInTx(userId, q.item.priceTickets, 'admin', key, 'Билеты на тестовую покупку', nowSec);
+        const orderId = this.insertOrder(userId, 'buy', key, q, q.item.priceTickets, nowSec);
+        this.applyInTx(userId, -q.item.priceTickets, 'market_buy', orderId, q.item.name, nowSec);
+        this.setOrder(orderId, { next_at: notBeforeSec, note: 'owner test' }, nowSec);
+        return orderId;
+      });
+      void this.ctx.storage.setAlarm(notBeforeSec * 1000);
+      return { ok: true, value: { order: this.toOrder(this.sql.exec('SELECT * FROM orders WHERE id = ?', id).one()) } };
+    } catch (e) {
+      return this.placeError(e);
+    }
   }
 
   adminOrders(status?: string): (ApiOrder & { userId: number; note: string | null })[] {
