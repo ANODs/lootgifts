@@ -7,7 +7,7 @@ import { Games } from './screens/Games';
 import { Market } from './screens/Market';
 import { Profile } from './screens/Profile';
 import { setState, useStore, type Tab } from './store';
-import { initTelegram, tg } from './tg';
+import { askWriteAccess, initTelegram, tg } from './tg';
 import { Dock } from './ui';
 
 let booted = false;
@@ -36,6 +36,8 @@ async function boot() {
     if (r.isNew && r.balance > 0) setState({ lastCredit: { amount: r.balance, at: Date.now() } });
     const me = await api.me();
     setState({ balance: me.balance, adsToday: me.ads.viewsToday });
+    // Without this the bot cannot tell the player their gift has arrived.
+    if (!me.writeOk && (await askWriteAccess())) api.writeAccess().catch(() => {});
   } catch (e) {
     setState({ status: 'error', error: e instanceof Error ? e.message : 'Не удалось войти' });
   }

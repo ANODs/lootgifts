@@ -162,6 +162,17 @@ export class Bank extends DurableObject<Env> {
     super(ctx, env);
     this.sql = ctx.storage.sql;
     this.sql.exec(SCHEMA);
+    // v2: whether the bot may message the user (they pressed Start or allowed it in the app).
+    const cols = this.sql.exec(`SELECT name FROM pragma_table_info('users')`).toArray().map((r) => r.name);
+    if (!cols.includes('write_ok')) this.sql.exec('ALTER TABLE users ADD COLUMN write_ok INTEGER NOT NULL DEFAULT 0');
+  }
+
+  setWriteOk(userId: number, ok = true): void {
+    this.sql.exec('UPDATE users SET write_ok = ? WHERE id = ? AND write_ok != ?', ok ? 1 : 0, userId, ok ? 1 : 0);
+  }
+
+  writeOk(userId: number): boolean {
+    return Boolean(this.userRow(userId)?.write_ok);
   }
 
   private userRow(id: number): Row | undefined {
@@ -704,6 +715,14 @@ export class Bank extends DurableObject<Env> {
       if (age > 6 * 3600) return this.attention(o, `withdrawal ${o.withdrawal_id} stuck: ${s.status}`, nowSec);
       this.setOrder(id, { next_at: nowSec + 30 }, nowSec);
     }
+  }
+
+  /** Safety net run by cron: an active order always has an alarm coming. */
+  async ensureAlarm(): Promise<boolean> {
+    const next = this.sql.exec(`SELECT MIN(next_at) AS t FROM orders WHERE status IN ${ACTIVE}`).one().t as number | null;
+    if (next === null || (await this.ctx.storage.getAlarm()) !== null) return false;
+    await this.ctx.storage.setAlarm(Math.max(Date.now() + 1000, Number(next) * 1000));
+    return true;
   }
 
   async alarm(): Promise<void> {

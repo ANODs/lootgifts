@@ -14,6 +14,7 @@ interface TgWebApp {
   setBottomBarColor?(c: string): void;
   disableVerticalSwipes?(): void;
   openTelegramLink(url: string): void;
+  requestWriteAccess?(cb?: (allowed: boolean) => void): void;
   HapticFeedback?: {
     impactOccurred(style: 'light' | 'medium' | 'heavy' | 'rigid' | 'soft'): void;
     notificationOccurred(type: 'error' | 'success' | 'warning'): void;
@@ -44,6 +45,27 @@ export function initTelegram() {
   } catch {
     /* older clients */
   }
+}
+
+/**
+ * Telegram's native "allow the bot to message you" prompt. Shown once per
+ * device; resolves true when the player allowed it.
+ */
+export function askWriteAccess(): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (!tg?.requestWriteAccess || !tg.isVersionAtLeast('6.9')) return resolve(false);
+    try {
+      if (localStorage.getItem('lg:write-asked')) return resolve(false);
+      localStorage.setItem('lg:write-asked', '1');
+    } catch {
+      /* storage blocked: ask anyway */
+    }
+    try {
+      tg.requestWriteAccess((allowed) => resolve(Boolean(allowed)));
+    } catch {
+      resolve(false);
+    }
+  });
 }
 
 export const haptic = {

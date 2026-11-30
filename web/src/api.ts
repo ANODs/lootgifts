@@ -47,6 +47,8 @@ export interface Me {
   user: ApiUser;
   balance: number;
   ads: { viewsToday: number; lastAt: number };
+  /** The bot may message this player (they pressed Start or allowed it). */
+  writeOk: boolean;
 }
 
 export interface AdStart {
@@ -82,6 +84,7 @@ export const api = {
   },
   adClaim: () => request<{ credited: boolean; balance: number }>('/api/ads/claim', { method: 'POST' }),
   orders: () => request<OrdersResponse>('/api/orders'),
+  writeAccess: () => request<{ ok: boolean }>('/api/me/write-access', { method: 'POST' }),
   buy: (collectionId: string, key: string) =>
     request<BuyResponse>('/api/market/buy', { method: 'POST', body: JSON.stringify({ collectionId, key }) }),
   lucky: (collectionId: string, stake: number, key: string) =>

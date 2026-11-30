@@ -158,7 +158,14 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
     const me = await bank(env).me(uid);
     if (!me) return fail('unauthorized', 401);
     const ads = await bank(env).adStatus(uid);
-    return json({ ...me, ads });
+    const writeOk = await bank(env).writeOk(uid);
+    return json({ ...me, ads, writeOk });
+  }
+
+  // The player allowed the bot to message them (Telegram.WebApp.requestWriteAccess).
+  if (path === '/api/me/write-access' && method === 'POST') {
+    await bank(env).setWriteOk(uid);
+    return json({ ok: true });
   }
 
   if (path === '/api/ledger' && method === 'GET') {
@@ -215,5 +222,11 @@ export default {
 
   async scheduled(_event, env, ctx) {
     ctx.waitUntil(syncMarket(env).catch((e) => console.error('market sync', e)));
+    ctx.waitUntil(
+      bank(env)
+        .ensureAlarm()
+        .then((set) => set && console.log('order alarm restored'))
+        .catch((e) => console.error('ensureAlarm', e)),
+    );
   },
 } satisfies ExportedHandler<Env>;

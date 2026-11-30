@@ -1,6 +1,6 @@
 // Bot API: webhook handling and one-time setup.
 
-import type { Env } from './env';
+import { bank, type Env } from './env';
 
 async function botCall<T = unknown>(env: Env, method: string, body: unknown): Promise<T> {
   const res = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/${method}`, {
@@ -55,6 +55,8 @@ export async function handleUpdate(env: Env, update: Update): Promise<void> {
   if (!msg?.text || msg.chat.type !== 'private') return;
   const [command, param] = msg.text.trim().split(/\s+/, 2);
   if (command === '/start' || command === '/app') {
+    // Writing to the bot is what lets it message the user later.
+    if (msg.from) await bank(env).setWriteOk(msg.from.id).catch(() => {});
     await botCall(env, 'sendMessage', {
       chat_id: msg.chat.id,
       text: WELCOME,
