@@ -1,0 +1,179 @@
+import type { AuthResponse, PublicConfig } from '@lootgifts/shared/api';
+import { LUCKY_DEFAULTS } from '@lootgifts/shared/luckyBuy';
+import type { AdLimits } from './bank';
+import { readSession, safeEqual, signSession, verifyInitData } from './crypto';
+import { bank, int, type Env } from './env';
+import { readMarket, syncMarket } from './market';
+import { handleUpdate, setupBot } from './telegram';
+
+export { Bank } from './bank';
+
+const DEV_ORIGINS = ['http://localhost:5173', 'http://127.0.0.1:5173'];
+
+function corsHeaders(env: Env, req: Request): Record<string, string> {
+  const origin = req.headers.get('Origin') ?? '';
+  const allowed = [new URL(env.WEB_URL).origin, ...DEV_ORIGINS];
+  if (!allowed.includes(origin)) return {};
+  return {
+    'Access-Control-Allow-Origin': origin,
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+    'Access-Control-Max-Age': '86400',
+    Vary: 'Origin',
+  };
+}
+
+function json(data: unknown, status = 200, extra: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { 'Content-Type': 'application/json; charset=utf-8', ...extra },
+  });
+}
+
+function fail(error: string, status: number, message?: string): Response {
+  return json({ error, ...(message ? { message } : {}) }, status);
+}
+
+function adLimits(env: Env): AdLimits {
+  return {
+    tickets: int(env.TICKETS_PER_AD, 10),
+    dailyCap: int(env.ADS_DAILY_CAP, 30),
+    cooldownSec: int(env.ADS_COOLDOWN_SEC, 20),
+    minWatchSec: 5,
+    sessionTtlSec: 600,
+  };
+}
+
+function publicConfig(env: Env): PublicConfig {
+  return {
+    botUsername: env.BOT_USERNAME,
+    ticketsPerAd: int(env.TICKETS_PER_AD, 10),
+    adsDailyCap: int(env.ADS_DAILY_CAP, 30),
+    welcomeTickets: int(env.WELCOME_TICKETS, 50),
+    lucky: LUCKY_DEFAULTS,
+    adsgram: { rewardBlockId: env.ADSGRAM_REWARD_BLOCK, taskBlockId: env.ADSGRAM_TASK_BLOCK },
+  };
+}
+
+async function sessionUser(env: Env, req: Request): Promise<number | null> {
+  const auth = req.headers.get('Authorization') ?? '';
+  if (!auth.startsWith('Bearer ')) return null;
+  const s = await readSession(auth.slice(7), env.SESSION_SECRET);
+  return s?.uid ?? null;
+}
+
+async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  const url = new URL(req.url);
+  const path = url.pathname;
+  const method = req.method;
+
+  if (path === '/health') return json({ ok: true });
+
+  // --- Telegram ---------------------------------------------------------
+  if (path === '/bot/webhook' && method === 'POST') {
+    const secret = req.headers.get('X-Telegram-Bot-Api-Secret-Token') ?? '';
+    if (!env.WEBHOOK_SECRET || !safeEqual(secret, env.WEBHOOK_SECRET)) return fail('forbidden', 403);
+    const update = await req.json<Parameters<typeof handleUpdate>[1]>();
+    // Answer Telegram at once; a failed reply must not make it resend the update.
+    ctx.waitUntil(handleUpdate(env, update).catch((e) => console.error('update', e)));
+    return json({ ok: true });
+  }
+
+  if (path === '/bot/setup' && method === 'POST') {
+    const key = req.headers.get('X-Setup-Key') ?? '';
+    if (!env.WEBHOOK_SECRET || !safeEqual(key, env.WEBHOOK_SECRET)) return fail('forbidden', 403);
+    return json(await setupBot(env, url.origin));
+  }
+
+  if (path === '/admin/sync-market' && method === 'POST') {
+    const key = req.headers.get('X-Setup-Key') ?? '';
+    if (!env.WEBHOOK_SECRET || !safeEqual(key, env.WEBHOOK_SECRET)) return fail('forbidden', 403);
+    return json(await syncMarket(env));
+  }
+
+  if (path === '/admin/stats' && method === 'GET') {
+    const key = req.headers.get('X-Setup-Key') ?? '';
+    if (!env.WEBHOOK_SECRET || !safeEqual(key, env.WEBHOOK_SECRET)) return fail('forbidden', 403);
+    return json(await bank(env).stats());
+  }
+
+  // --- AdsGram reward URL: /adsgram/reward/<ADSGRAM_SECRET>?userid=[userId] ---
+  if (path.startsWith('/adsgram/reward/')) {
+    const secret = path.slice('/adsgram/reward/'.length);
+    if (!env.ADSGRAM_SECRET || !safeEqual(secret, env.ADSGRAM_SECRET)) return fail('forbidden', 403);
+    const userId = Number(url.searchParams.get('userid') ?? url.searchParams.get('userId'));
+    if (!Number.isSafeInteger(userId) || userId <= 0) return fail('bad_user', 400);
+    const r = await bank(env).adReward(userId, adLimits(env));
+    // AdsGram only needs a 200; the reason is for our own logs.
+    if (!r.credited) console.log('adsgram reward skipped', userId, r.reason);
+    return json({ ok: true });
+  }
+
+  // --- Mini app API -----------------------------------------------------
+  if (!path.startsWith('/api/')) return fail('not_found', 404);
+
+  if (path === '/api/config' && method === 'GET') {
+    return json(publicConfig(env), 200, { 'Cache-Control': 'public, max-age=300' });
+  }
+
+  if (path === '/api/market' && method === 'GET') {
+    return json(await readMarket(env), 200, { 'Cache-Control': 'public, max-age=60' });
+  }
+
+  if (path === '/api/auth' && method === 'POST') {
+    const body = await req.json<{ initData?: string }>().catch(() => ({}) as { initData?: string });
+    const data = await verifyInitData(body.initData ?? '', env.BOT_TOKEN);
+    if (!data) return fail('bad_init_data', 401, 'Откройте приложение из Telegram');
+    const r = await bank(env).login(data.user, int(env.WELCOME_TICKETS, 50));
+    const token = await signSession(data.user.id, env.SESSION_SECRET);
+    const res: AuthResponse = { token, user: r.user, balance: r.balance, isNew: r.isNew };
+    return json(res);
+  }
+
+  const uid = await sessionUser(env, req);
+  if (!uid) return fail('unauthorized', 401);
+
+  if (path === '/api/me' && method === 'GET') {
+    const me = await bank(env).me(uid);
+    if (!me) return fail('unauthorized', 401);
+    const ads = await bank(env).adStatus(uid);
+    return json({ ...me, ads });
+  }
+
+  if (path === '/api/ledger' && method === 'GET') {
+    return json({ entries: await bank(env).ledger(uid, int(url.searchParams.get('limit'), 50)) });
+  }
+
+  if (path === '/api/ads/start' && method === 'POST') {
+    const r = await bank(env).adStart(uid, adLimits(env));
+    return json(r, r.ok ? 200 : 429);
+  }
+
+  // Fallback while AdsGram's server-side reward URL is not enabled for the platform.
+  if (path === '/api/ads/claim' && method === 'POST') {
+    if (env.ADS_CLIENT_CLAIM !== '1') return fail('disabled', 403);
+    return json(await bank(env).adReward(uid, adLimits(env)));
+  }
+
+  return fail('not_found', 404);
+}
+
+export default {
+  async fetch(req, env, ctx): Promise<Response> {
+    const cors = corsHeaders(env, req);
+    if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+    let res: Response;
+    try {
+      res = await route(req, env, ctx);
+    } catch (e) {
+      console.error('unhandled', e);
+      res = fail('internal', 500);
+    }
+    for (const [k, v] of Object.entries(cors)) res.headers.set(k, v);
+    return res;
+  },
+
+  async scheduled(_event, env, ctx) {
+    ctx.waitUntil(syncMarket(env).catch((e) => console.error('market sync', e)));
+  },
+} satisfies ExportedHandler<Env>;

@@ -1,0 +1,70 @@
+// Bot API: webhook handling and one-time setup.
+
+import type { Env } from './env';
+
+async function botCall<T = unknown>(env: Env, method: string, body: unknown): Promise<T> {
+  const res = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/${method}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const data = (await res.json()) as { ok: boolean; result?: T; description?: string };
+  if (!data.ok) throw new Error(`${method}: ${data.description ?? res.status}`);
+  return data.result as T;
+}
+
+function appUrl(env: Env, startParam?: string): string {
+  const url = new URL(env.WEB_URL);
+  if (startParam) url.searchParams.set('startapp', startParam);
+  return url.toString();
+}
+
+interface Update {
+  update_id: number;
+  message?: {
+    chat: { id: number; type: string };
+    from?: { id: number; first_name: string; language_code?: string };
+    text?: string;
+  };
+}
+
+const WELCOME =
+  '🎁 <b>Loot Gifts</b>\n\n' +
+  'Смотри рекламу — получай билеты.\n' +
+  'Трать билеты в играх и в маркете — забирай настоящие подарки Telegram.\n\n' +
+  'Жми кнопку ниже 👇';
+
+export async function handleUpdate(env: Env, update: Update): Promise<void> {
+  const msg = update.message;
+  if (!msg?.text || msg.chat.type !== 'private') return;
+  const [command, param] = msg.text.trim().split(/\s+/, 2);
+  if (command === '/start' || command === '/app') {
+    await botCall(env, 'sendMessage', {
+      chat_id: msg.chat.id,
+      text: WELCOME,
+      parse_mode: 'HTML',
+      reply_markup: {
+        inline_keyboard: [[{ text: '🎰 Играть', web_app: { url: appUrl(env, param) } }]],
+      },
+    });
+  }
+}
+
+/** Points the bot at this Worker and sets the menu button to the mini app. */
+export async function setupBot(env: Env, origin: string) {
+  const webhook = `${origin}/bot/webhook`;
+  await botCall(env, 'setWebhook', {
+    url: webhook,
+    secret_token: env.WEBHOOK_SECRET,
+    allowed_updates: ['message'],
+    drop_pending_updates: true,
+  });
+  await botCall(env, 'setChatMenuButton', {
+    menu_button: { type: 'web_app', text: 'Играть', web_app: { url: env.WEB_URL } },
+  });
+  await botCall(env, 'setMyCommands', {
+    commands: [{ command: 'start', description: 'Открыть Loot Gifts' }],
+  });
+  const me = await botCall<{ username: string }>(env, 'getMe', {});
+  return { webhook, bot: me.username, webApp: env.WEB_URL };
+}

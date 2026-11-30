@@ -1,0 +1,47 @@
+name = "lootgifts"
+main = "src/index.ts"
+compatibility_date = "2025-09-01"
+
+# All balances, the ledger and the market cache live in one SQLite-backed
+# Durable Object: every write is serialised, so no row locks are needed.
+[[durable_objects.bindings]]
+name = "BANK"
+class_name = "Bank"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Bank"]
+
+# Refresh marketplace prices every 10 minutes.
+[triggers]
+crons = ["*/10 * * * *"]
+
+[observability]
+enabled = true
+
+[vars]
+BOT_USERNAME = "loot_gifts_bot"
+# Mini app address; also the only origin allowed by CORS.
+WEB_URL = "https://loot.adsroulette.online"
+PORTALS_BASE = "https://portal-market.com/partners"
+# One ticket is worth $0.0001 (1 ad view ≈ $0.001 at $1 CPM -> 10 tickets).
+TICKET_USD_MICROS = "100"
+# Buffer over the marketplace floor, basis points (covers price moves and the 0.45 GRAM withdrawal).
+PRICE_BUFFER_BPS = "1500"
+TICKETS_PER_AD = "10"
+ADS_DAILY_CAP = "30"
+# Seconds between two rewarded ads of one user.
+ADS_COOLDOWN_SEC = "20"
+WELCOME_TICKETS = "50"
+# AdsGram block ids; fill in once the platform for WEB_URL is approved.
+ADSGRAM_REWARD_BLOCK = ""
+ADSGRAM_TASK_BLOCK = ""
+# "1" lets the client confirm a watched ad itself. Keep "0" while AdsGram's reward URL works.
+ADS_CLIENT_CLAIM = "0"
+
+# Secrets (wrangler secret put …), never in this file:
+#   BOT_TOKEN        — @loot_gifts_bot token from @BotFather
+#   SESSION_SECRET   — random string, signs session tokens
+#   WEBHOOK_SECRET   — random string, Telegram sends it in X-Telegram-Bot-Api-Secret-Token
+#   ADSGRAM_SECRET   — random string, part of the AdsGram reward URL
+#   PORTALS_API_KEY  — Portals Partner API key

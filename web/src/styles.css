@@ -1,0 +1,185 @@
+@import '@fontsource-variable/unbounded';
+@import '@fontsource-variable/manrope';
+@import 'tailwindcss';
+
+/*
+  Loot Gifts — a night arcade where the currency is a paper ticket.
+  Layout: one column inside Telegram, a ticket-stub balance at the top of
+  each screen, a floating four-tab dock at the bottom.
+  Single deliberate dark look: the app sets Telegram's header to match.
+*/
+@theme {
+  --color-ink: #120f1a;        /* page ground: violet-black */
+  --color-panel: #1c1727;      /* raised surfaces */
+  --color-panel-2: #251f33;    /* pressed / inner wells */
+  --color-line: #342b47;       /* hairlines, perforations */
+  --color-fg: #f5f0ff;         /* primary text */
+  --color-muted: #9d93b5;      /* secondary text */
+  --color-ticket: #ffc547;     /* the currency: marigold ticket stock */
+  --color-ticket-ink: #3a2400; /* text printed on a ticket */
+  --color-hot: #ff5c7a;        /* calls to play */
+  --color-win: #4be3a0;        /* semantic: credited, won */
+  --color-gram: #6aa8ff;       /* marketplace prices in GRAM */
+
+  --font-display: 'Unbounded Variable', 'Arial Black', system-ui, sans-serif;
+  --font-body: 'Manrope Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+  --radius-card: 18px;
+}
+
+:root {
+  color-scheme: dark;
+  --safe-top: max(env(safe-area-inset-top, 0px), var(--tg-content-safe-area-inset-top, 0px) + var(--tg-safe-area-inset-top, 0px));
+  --safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--tg-safe-area-inset-bottom, 0px));
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-ink);
+  color: var(--color-fg);
+  font-family: var(--font-body);
+  font-size: 15px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+  text-wrap: balance;
+  letter-spacing: -0.01em;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+.eyebrow {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--color-muted);
+}
+
+/* A ticket: notched on both short sides, perforated before the stub. */
+.ticket {
+  --notch: 11px;
+  background: var(--color-ticket);
+  color: var(--color-ticket-ink);
+  border-radius: 14px;
+  -webkit-mask:
+    radial-gradient(circle var(--notch) at 0 50%, #0000 98%, #000) left / 51% 100% no-repeat,
+    radial-gradient(circle var(--notch) at 100% 50%, #0000 98%, #000) right / 51% 100% no-repeat;
+  mask:
+    radial-gradient(circle var(--notch) at 0 50%, #0000 98%, #000) left / 51% 100% no-repeat,
+    radial-gradient(circle var(--notch) at 100% 50%, #0000 98%, #000) right / 51% 100% no-repeat;
+}
+
+.perforation {
+  background-image: radial-gradient(circle, var(--color-ticket-ink) 1.4px, transparent 1.6px);
+  background-size: 2px 8px;
+  opacity: 0.35;
+}
+
+.press {
+  transition: transform 120ms ease, filter 120ms ease;
+}
+.press:active {
+  transform: scale(0.97);
+  filter: brightness(0.95);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-ticket);
+  outline-offset: 2px;
+}
+
+input[type='range'] {
+  appearance: none;
+  height: 28px;
+  background: transparent;
+}
+input[type='range']::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 99px;
+  background: linear-gradient(90deg, var(--color-hot) var(--fill, 0%), var(--color-line) var(--fill, 0%));
+}
+input[type='range']::-webkit-slider-thumb {
+  appearance: none;
+  width: 26px;
+  height: 26px;
+  margin-top: -10px;
+  border-radius: 50%;
+  background: var(--color-fg);
+  box-shadow: 0 2px 8px #0008;
+}
+input[type='range']::-moz-range-track {
+  height: 6px;
+  border-radius: 99px;
+  background: var(--color-line);
+}
+input[type='range']::-moz-range-progress {
+  height: 6px;
+  border-radius: 99px;
+  background: var(--color-hot);
+}
+input[type='range']::-moz-range-thumb {
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--color-fg);
+}
+
+@keyframes rise {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes credit {
+  0% {
+    transform: translateY(6px);
+    opacity: 0;
+  }
+  20% {
+    transform: translateY(0);
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-10px);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
+  }
+}

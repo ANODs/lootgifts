@@ -1,0 +1,51 @@
+// Tiny global store on top of React's useSyncExternalStore.
+
+import { useSyncExternalStore } from 'react';
+import type { ApiUser, PublicConfig } from '@lootgifts/shared/api';
+
+export type Tab = 'earn' | 'games' | 'market' | 'profile';
+
+export interface State {
+  tab: Tab;
+  status: 'booting' | 'ready' | 'guest' | 'error';
+  error: string | null;
+  user: ApiUser | null;
+  balance: number;
+  adsToday: number;
+  /** Bumped after each credit so the balance can play its animation. */
+  lastCredit: { amount: number; at: number } | null;
+  config: PublicConfig | null;
+}
+
+let state: State = {
+  tab: 'earn',
+  status: 'booting',
+  error: null,
+  user: null,
+  balance: 0,
+  adsToday: 0,
+  lastCredit: null,
+  config: null,
+};
+
+const listeners = new Set<() => void>();
+
+export function setState(patch: Partial<State> | ((s: State) => Partial<State>)) {
+  const next = typeof patch === 'function' ? patch(state) : patch;
+  state = { ...state, ...next };
+  listeners.forEach((l) => l());
+}
+
+export function getState() {
+  return state;
+}
+
+export function useStore<T>(select: (s: State) => T): T {
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    () => select(state),
+  );
+}
