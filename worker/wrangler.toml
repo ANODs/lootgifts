@@ -34,10 +34,11 @@ ADS_DAILY_CAP = "30"
 ADS_COOLDOWN_SEC = "20"
 WELCOME_TICKETS = "50"
 # AdsGram block ids; fill in once the platform for WEB_URL is approved.
-ADSGRAM_REWARD_BLOCK = ""
+ADSGRAM_REWARD_BLOCK = "62828"
 ADSGRAM_TASK_BLOCK = ""
-# "1" lets the client confirm a watched ad itself. Keep "0" while AdsGram's reward URL works.
-ADS_CLIENT_CLAIM = "0"
+# "1" lets the client confirm a watched ad itself. Switch to "0" once the block's
+# Reward URL in AdsGram points at /adsgram/reward/<ADSGRAM_SECRET>?userid=[userId].
+ADS_CLIENT_CLAIM = "1"
 
 # Secrets (wrangler secret put …), never in this file:
 #   BOT_TOKEN        — @loot_gifts_bot token from @BotFather
