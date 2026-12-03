@@ -88,12 +88,11 @@ MAX_SLIPPAGE_BPS = "500"
 OWNER_ID = "505243355"
 # "0": ads and tasks pay only on AdsGram's own callback (Reward URLs of blocks
 # 62828 -> /adsgram/reward/<ADSGRAM_SECRET>?userid=[userId], task-63383 ->
-# /adsgram/task/<ADSGRAM_SECRET>?userid=[userId]). "1" also lets the app claim
-# them itself, which a script could do without watching anything; an ad still
-# pays once, whichever comes first. Back on "1" on 2026-12-03: the URLs are set
-# but AdsGram sent no callback for a watched ad; switch to "0" once the logs
-# show "adsgram reward callback".
-ADS_CLIENT_CLAIM = "1"
+# /adsgram/task/<ADSGRAM_SECRET>?userid=[userId]); each callback pays once,
+# within the daily cap. "1" also lets the app claim views itself, which a
+# script could do without watching anything. /adsgram/status shows whether
+# the callbacks arrive and how late.
+ADS_CLIENT_CLAIM = "0"
 
 # Secrets (wrangler secret put …), never in this file:
 #   BOT_TOKEN        — @loot_gifts_bot token from @BotFather

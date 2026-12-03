@@ -162,7 +162,9 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
     if (!env.ADSGRAM_SECRET || !safeEqual(secret, env.ADSGRAM_SECRET)) return fail('forbidden', 403);
     const userId = Number(url.searchParams.get('userid') ?? url.searchParams.get('userId'));
     if (!Number.isSafeInteger(userId) || userId <= 0) return fail('bad_user', 400);
-    const r = await bank(env).adReward(userId, adLimits(env));
+    // While the app may claim views itself, a callback must find the app's
+    // session (or the view would pay twice); otherwise the callback is the view.
+    const r = await bank(env).adReward(userId, adLimits(env), undefined, env.ADS_CLIENT_CLAIM !== '1');
     // AdsGram only needs a 200; the reason is for our own logs.
     console.log('adsgram reward callback', userId, r.credited ? 'credited' : r.reason);
     ctx.waitUntil(bank(env).noteCallback('reward', r.credited ? 'credited' : String(r.reason), userId).catch(() => {}));

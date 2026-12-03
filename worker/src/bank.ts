@@ -514,29 +514,38 @@ export class Bank extends DurableObject<Env> {
   }
 
   /** Credits a finished ad. Needs a fresh adStart, so each start pays at most once. */
-  adReward(userId: number, limits: AdLimits, nowSec = Math.floor(Date.now() / 1000)): AdRewardResult {
+  /**
+   * Credits a finished ad. From the app (`trusted` false) it needs a fresh
+   * adStart, so each start pays at most once. From AdsGram's own server
+   * (`trusted`, only when the app may not claim) every callback is one real
+   * view: it pays without a session, so a callback that comes after the next
+   * ad has started is not lost.
+   */
+  adReward(userId: number, limits: AdLimits, nowSec = Math.floor(Date.now() / 1000), trusted = false): AdRewardResult {
     const user = this.userRow(userId);
     if (!user) return { credited: false, reason: 'no_user', balance: 0 };
     const balance = Number(user.balance);
     const a = this.adRow(userId, nowSec);
-    if (!a.pending) return { credited: false, reason: 'no_session', balance };
-    const age = nowSec - a.pendingAt;
-    if (age > limits.sessionTtlSec) {
-      this.sql.exec('UPDATE ads SET pending = NULL, pending_at = NULL WHERE user_id = ?', userId);
-      return { credited: false, reason: 'expired', balance };
+    if (!trusted) {
+      if (!a.pending) return { credited: false, reason: 'no_session', balance };
+      const age = nowSec - a.pendingAt;
+      if (age > limits.sessionTtlSec) {
+        this.sql.exec('UPDATE ads SET pending = NULL, pending_at = NULL WHERE user_id = ?', userId);
+        return { credited: false, reason: 'expired', balance };
+      }
+      if (age < limits.minWatchSec) return { credited: false, reason: 'too_fast', balance };
     }
-    if (age < limits.minWatchSec) return { credited: false, reason: 'too_fast', balance };
     if (a.views >= limits.dailyCap) return { credited: false, reason: 'cap', balance };
 
-    const nonce = a.pending;
+    const nonce = a.pending ?? `cb${nowSec}-${randomId(6)}`;
     return this.ctx.storage.transactionSync(() => {
       this.sql.exec(
-        `UPDATE ads SET day = ?, views = ?, last_at = ?, pending = NULL, pending_at = NULL
-         WHERE user_id = ?`,
+        `INSERT INTO ads (user_id, day, views, last_at, pending, pending_at) VALUES (?, ?, ?, ?, NULL, NULL)
+         ON CONFLICT(user_id) DO UPDATE SET day = excluded.day, views = excluded.views, last_at = excluded.last_at, pending = NULL, pending_at = NULL`,
+        userId,
         a.day,
         a.views + 1,
         nowSec,
-        userId,
       );
       const r = this.applyInTx(userId, limits.tickets, 'ad', `${userId}:${nonce}`, 'Просмотр рекламы', nowSec);
       if (r.applied) this.refEarn(userId, limits.tickets, true, nowSec);
