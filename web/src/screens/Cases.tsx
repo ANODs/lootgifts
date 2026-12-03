@@ -149,14 +149,7 @@ function ago(ts: number) {
 function LiveDrops({ drops }: { drops: CaseDrop[] }) {
   if (!drops.length) return null;
   return (
-    <section className="flex flex-col gap-2">
-      <div className="flex items-center gap-2 px-1">
-        <span className="relative flex size-2">
-          <span className="absolute inline-flex size-full animate-ping rounded-full bg-hot opacity-75" />
-          <span className="relative inline-flex size-2 rounded-full bg-hot" />
-        </span>
-        <span className="eyebrow">Живые дропы</span>
-      </div>
+    <section aria-label="Последние дропы">
       <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
         {drops.map((d) => {
           const r = rarity(d.item);
