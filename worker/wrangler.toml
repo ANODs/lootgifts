@@ -58,13 +58,15 @@ TICKET_USD_MICROS = "100"
 # Buffer over the marketplace floor, basis points (covers price moves and the 0.45 GRAM withdrawal).
 PRICE_BUFFER_BPS = "1500"
 TICKETS_PER_AD = "10"
+TICKETS_PER_TASK = "50"
+TASKS_DAILY_CAP = "10"
 ADS_DAILY_CAP = "30"
 # Seconds between two rewarded ads of one user.
 ADS_COOLDOWN_SEC = "20"
 WELCOME_TICKETS = "50"
 # AdsGram block ids; fill in once the platform for WEB_URL is approved.
 ADSGRAM_REWARD_BLOCK = "62828"
-ADSGRAM_TASK_BLOCK = ""
+ADSGRAM_TASK_BLOCK = "task-63383"
 # "1" opens buying and Lucky Buy. Portals turns on write access for the API key
 # on 2026-12-01 20:34 MSK; until then every gift shows as out of stock.
 ORDERS_ENABLED = "0"

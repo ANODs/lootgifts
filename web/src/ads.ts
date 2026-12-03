@@ -19,7 +19,7 @@ declare global {
 
 let loading: Promise<void> | null = null;
 
-function loadSdk(): Promise<void> {
+export function loadSdk(): Promise<void> {
   if (window.Adsgram) return Promise.resolve();
   loading ??= new Promise<void>((resolve, reject) => {
     const s = document.createElement('script');

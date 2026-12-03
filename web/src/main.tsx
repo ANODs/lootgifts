@@ -53,7 +53,7 @@ async function boot() {
     setState({ status: 'ready', user: r.user, balance: r.balance });
     if (r.isNew && r.balance > 0) setState({ lastCredit: { amount: r.balance, at: Date.now() } });
     const me = await api.me();
-    setState({ balance: me.balance, adsToday: me.ads.viewsToday });
+    setState({ balance: me.balance, adsToday: me.ads.viewsToday, tasksToday: me.tasksToday ?? 0 });
     // Without this the bot cannot tell the player their gift has arrived.
     if (!me.writeOk && (await askWriteAccess())) api.writeAccess().catch(() => {});
   } catch (e) {

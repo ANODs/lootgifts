@@ -265,3 +265,18 @@ input[type='range']::-moz-range-thumb {
     transition-duration: 1ms !important;
   }
 }
+
+/* AdsGram partner task card (<adsgram-task>): sized to our panels. */
+.adsgram-task {
+  --adsgram-task-font-size: 14px;
+  --adsgram-task-icon-size: 46px;
+  --adsgram-task-icon-title-gap: 12px;
+  --adsgram-task-icon-border-radius: 14px;
+  --adsgram-task-button-width: 84px;
+  display: block;
+  padding: 10px;
+  border-radius: 18px;
+  background: var(--color-panel-2);
+  color: var(--color-fg);
+  font-family: var(--font-body);
+}

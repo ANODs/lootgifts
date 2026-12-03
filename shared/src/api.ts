@@ -13,6 +13,8 @@ export interface PublicConfig {
   botUsername: string;
   ticketsPerAd: number;
   adsDailyCap: number;
+  ticketsPerTask: number;
+  tasksDailyCap: number;
   welcomeTickets: number;
   lucky: LuckyParams;
   /** AdsGram block ids; empty string until the platform is approved. */

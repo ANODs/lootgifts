@@ -19,6 +19,7 @@ export interface State {
   user: ApiUser | null;
   balance: number;
   adsToday: number;
+  tasksToday: number;
   /** Bumped after each credit so the balance can play its animation. */
   lastCredit: { amount: number; at: number } | null;
   config: PublicConfig | null;
@@ -36,6 +37,7 @@ let state: State = {
   user: null,
   balance: 0,
   adsToday: 0,
+  tasksToday: 0,
   lastCredit: null,
   config: null,
   topupOpen: false,

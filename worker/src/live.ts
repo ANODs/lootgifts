@@ -23,7 +23,8 @@ import { bank, int, type Env } from './env';
 const ROULETTE_BET_MS = 15_000;
 const ROULETTE_SPIN_MS = 7_000;
 const HONEYPOT_RUN_MS = 30_000;
-const HONEYPOT_DRAW_MS = 8_000;
+/** The wheel spins for 5.6 s; the winner then stays on screen a few seconds. */
+const HONEYPOT_DRAW_MS = 10_500;
 /** A lone honeypot entry waits this long for a second player, then is refunded. */
 const HONEYPOT_LONE_MS = 10 * 60_000;
 const HISTORY = 12;

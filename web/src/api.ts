@@ -70,6 +70,7 @@ export interface Me {
   user: ApiUser;
   balance: number;
   ads: { viewsToday: number; lastAt: number };
+  tasksToday: number;
   /** The bot may message this player (they pressed Start or allowed it). */
   writeOk: boolean;
 }
@@ -117,6 +118,7 @@ export const api = {
       throw e;
     }
   },
+  taskClaim: () => request<{ credited: boolean; balance: number; today: number; reason?: string }>('/api/tasks/claim', { method: 'POST' }),
   adClaim: () => request<{ credited: boolean; balance: number }>('/api/ads/claim', { method: 'POST' }),
   orders: () => request<OrdersResponse>('/api/orders'),
   writeAccess: () => request<{ ok: boolean }>('/api/me/write-access', { method: 'POST' }),

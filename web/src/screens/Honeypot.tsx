@@ -1,12 +1,13 @@
 // Honeypot: everyone's tickets go into one pot. With two players in, a 30-second
 // timer starts; then one ticket wins, and its owner takes the pot minus 5%.
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { HoneypotState } from '@lootgifts/shared/live';
 import { formatTickets } from '@lootgifts/shared/pricing';
 import { api, ApiError } from '../api';
 import { credit } from '../Topup';
 import { setState, useStore } from '../store';
+import { play } from '../sound';
 import { haptic } from '../tg';
 import { useCountdown, useLive } from '../useLive';
 import { Tickets } from '../ui';
@@ -20,64 +21,234 @@ function colorFor(i: number, mine: boolean) {
   return mine ? '#ffc547' : PALETTE[i % PALETTE.length];
 }
 
-/** The pot as one bar, one segment per player; the needle lands on the winning ticket. */
-function PotBar({ state, myId }: { state: HoneypotState; myId: number | undefined }) {
-  const [pos, setPos] = useState(0);
-  const raf = useRef(0);
+const SIZE = 300;
+const C = SIZE / 2;
+const R_OUT = 138;
+const R_IN = 78;
+const SPIN_MS = 5600;
+
+/** A point on the circle, angle in degrees clockwise from the top. */
+function pt(r: number, deg: number) {
+  const a = ((deg - 90) * Math.PI) / 180;
+  return [C + r * Math.cos(a), C + r * Math.sin(a)] as const;
+}
+
+/** A donut sector from a0 to a1 (degrees, clockwise from the top). */
+function sector(a0: number, a1: number): string {
+  if (a1 - a0 >= 359.99) {
+    // A full ring: two halves, since one arc cannot close on itself.
+    return `${sector(a0, a0 + 180)} ${sector(a0 + 180, a0 + 360)}`;
+  }
+  const large = a1 - a0 > 180 ? 1 : 0;
+  const [x0, y0] = pt(R_OUT, a0);
+  const [x1, y1] = pt(R_OUT, a1);
+  const [x2, y2] = pt(R_IN, a1);
+  const [x3, y3] = pt(R_IN, a0);
+  return `M${x0},${y0} A${R_OUT},${R_OUT} 0 ${large} 1 ${x1},${y1} L${x2},${y2} A${R_IN},${R_IN} 0 ${large} 0 ${x3},${y3} Z`;
+}
+
+interface Slice {
+  uid: number;
+  a0: number;
+  a1: number;
+}
+
+/** Each player's slice of the wheel, from their share of the pot. */
+function slices(entries: HoneypotState['entries'], total: number): Slice[] {
+  let acc = 0;
+  return entries.map((e) => {
+    const a0 = (acc / Math.max(1, total)) * 360;
+    acc += e.amount;
+    return { uid: e.uid, a0, a1: (acc / Math.max(1, total)) * 360 };
+  });
+}
+
+/** Slices glide to their new size when someone joins or adds. */
+function useGlide(target: Slice[]): Slice[] {
+  const [shown, setShown] = useState(target);
+  const from = useRef(target);
+  const key = target.map((s) => `${s.uid}:${s.a1.toFixed(3)}`).join('|');
+  useEffect(() => {
+    const start = from.current;
+    const t0 = performance.now();
+    let raf = 0;
+    const step = (now: number) => {
+      const k = Math.min(1, (now - t0) / 520);
+      const e = 1 - Math.pow(1 - k, 3);
+      const cur = target.map((s) => {
+        // A newcomer grows out of the end of the wheel.
+        const was = start.find((x) => x.uid === s.uid) ?? { a0: 360, a1: 360 };
+        return { uid: s.uid, a0: was.a0 + (s.a0 - was.a0) * e, a1: was.a1 + (s.a1 - was.a1) * e };
+      });
+      setShown(cur);
+      from.current = cur;
+      if (k < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  return shown;
+}
+
+/**
+ * The pot as a wheel: one slice per player, sized by their share. When the
+ * timer runs out it spins and stops with the winning ticket under the pointer.
+ */
+function PotWheel({
+  state,
+  myId,
+  left,
+  onLanded,
+}: {
+  state: HoneypotState;
+  myId: number | undefined;
+  left: number;
+  onLanded: (round: number) => void;
+}) {
+  const target = useMemo(() => slices(state.entries, state.total), [state.entries, state.total]);
+  const shown = useGlide(target);
+  const [rot, setRot] = useState(0);
+  const [landed, setLanded] = useState<number | null>(null);
+  const spunRound = useRef(0);
   const drawing = state.phase === 'drawing' && state.ticket !== null && state.total > 0;
+
   useEffect(() => {
     if (!drawing) {
-      setPos(0);
+      if (state.entries.length === 0) setRot(0);
+      setLanded(null);
       return;
     }
-    const target = (state.ticket! + 0.5) / state.total;
-    const total = 4 + target; // four passes across the bar, then land
+    if (spunRound.current === state.round) return;
+    spunRound.current = state.round;
+    // Land the middle of the winning ticket under the pointer, after five full turns.
+    const f = (state.ticket! + 0.5) / state.total;
+    const start = rot % 360;
+    const end = 360 * 6 - f * 360;
     const t0 = performance.now();
-    const dur = 5000;
+    let raf = 0;
     let lastOwner = -1;
-    const ownerAt = (p: number) => {
-      let acc = 0;
-      for (let i = 0; i < state.entries.length; i++) {
-        acc += state.entries[i].amount / state.total;
-        if (p < acc) return i;
-      }
-      return state.entries.length - 1;
-    };
-    const tick = (now: number) => {
-      const t = Math.min(1, (now - t0) / dur);
-      const d = total * (1 - Math.pow(1 - t, 3));
-      const phase = d % 2;
-      const p = phase <= 1 ? phase : 2 - phase;
-      setPos(p);
-      const owner = ownerAt(p);
+    const at = slices(state.entries, state.total);
+    const step = (now: number) => {
+      const k = Math.min(1, (now - t0) / SPIN_MS);
+      const e = 1 - Math.pow(1 - k, 4);
+      const r = start + (end - start) * e;
+      setRot(r);
+      const under = (((-r % 360) + 360) % 360);
+      const owner = at.findIndex((s) => under >= s.a0 && under < s.a1);
       if (owner !== lastOwner) {
-        if (lastOwner !== -1) haptic.soft();
+        if (lastOwner !== -1 && k < 0.97) {
+          haptic.soft();
+          play('tick');
+        }
         lastOwner = owner;
       }
-      if (t < 1) raf.current = requestAnimationFrame(tick);
+      if (k < 1) raf = requestAnimationFrame(step);
       else {
-        setPos(target);
         haptic.heavy();
+        setLanded(state.round);
+        onLanded(state.round);
       }
     };
-    raf.current = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf.current);
-  }, [drawing, state.ticket, state.total, state.round]);
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [drawing, state.round]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const winner = landed === state.round ? state.winner : null;
+  const running = state.phase === 'running';
+  const timer = running ? Math.max(0, Math.min(1, left / RUN_MS)) : 0;
+  const idx = (uid: number) => state.entries.findIndex((e) => e.uid === uid);
 
   return (
-    <div className="relative h-12 overflow-hidden rounded-2xl bg-panel-2" aria-hidden="true">
-      <div className="flex size-full">
-        {state.entries.map((e, i) => (
-          <div
-            key={e.uid}
-            style={{ width: `${(e.amount / Math.max(1, state.total)) * 100}%`, background: colorFor(i, e.uid === myId) }}
-            className="h-full border-r border-ink/60 transition-[width] duration-300"
+    <div className="relative mx-auto" style={{ width: SIZE, height: SIZE }}>
+      <svg viewBox={`0 0 ${SIZE} ${SIZE}`} className="absolute inset-0 size-full overflow-visible" aria-hidden="true">
+        <defs>
+          <radialGradient id="hp-glow" cx="50%" cy="50%" r="50%">
+            <stop offset="55%" stopColor="#ffc547" stopOpacity="0.16" />
+            <stop offset="100%" stopColor="#ffc547" stopOpacity="0" />
+          </radialGradient>
+          <radialGradient id="hp-shade" cx="50%" cy="50%" r="50%">
+            <stop offset="56%" stopColor="#000" stopOpacity="0" />
+            <stop offset="100%" stopColor="#000" stopOpacity="0.28" />
+          </radialGradient>
+        </defs>
+        <circle cx={C} cy={C} r={C + 6} fill="url(#hp-glow)" />
+        {/* Countdown ring */}
+        <circle cx={C} cy={C} r={R_OUT + 9} fill="none" stroke="#342b47" strokeWidth={4} />
+        {running && (
+          <circle
+            cx={C}
+            cy={C}
+            r={R_OUT + 9}
+            fill="none"
+            stroke="#ffc547"
+            strokeWidth={4}
+            strokeLinecap="round"
+            strokeDasharray={`${2 * Math.PI * (R_OUT + 9) * timer} 9999`}
+            transform={`rotate(-90 ${C} ${C})`}
           />
-        ))}
+        )}
+        <g transform={`rotate(${rot} ${C} ${C})`}>
+          {shown.length === 0 ? (
+            <>
+              <circle cx={C} cy={C} r={(R_OUT + R_IN) / 2} fill="none" stroke="#221c30" strokeWidth={R_OUT - R_IN} />
+              <circle cx={C} cy={C} r={R_OUT - 3} fill="none" stroke="#ffc547" strokeOpacity={0.3} strokeWidth={1.5} strokeDasharray="4 7" />
+            </>
+          ) : (
+            shown.map((s) => {
+              const i = idx(s.uid);
+              const e = state.entries[i];
+              if (!e) return null;
+              const mine = s.uid === myId;
+              const dim = winner && winner.uid !== s.uid;
+              const mid = (s.a0 + s.a1) / 2;
+              const [ax, ay] = pt((R_OUT + R_IN) / 2, mid);
+              const wide = s.a1 - s.a0 > 26;
+              return (
+                <g key={s.uid} opacity={dim ? 0.28 : 1} style={{ transition: 'opacity 400ms' }}>
+                  <path d={sector(s.a0, s.a1)} fill={colorFor(i, mine)} stroke="#120f1a" strokeWidth={s.a1 - s.a0 >= 359.99 ? 0 : 2} />
+                  {wide && (
+                    <g transform={`rotate(${-rot} ${ax} ${ay})`}>
+                      <circle cx={ax} cy={ay} r={17} fill="#120f1a" opacity={0.35} />
+                      {e.photo ? (
+                        <>
+                          <clipPath id={`hp-av-${s.uid}`}>
+                            <circle cx={ax} cy={ay} r={15} />
+                          </clipPath>
+                          <image href={e.photo} x={ax - 15} y={ay - 15} width={30} height={30} clipPath={`url(#hp-av-${s.uid})`} preserveAspectRatio="xMidYMid slice" />
+                        </>
+                      ) : (
+                        <text x={ax} y={ay + 5} textAnchor="middle" fontSize={15} fontWeight={800} fill="#fff">
+                          {(mine ? 'Вы' : e.name).slice(0, 1).toUpperCase()}
+                        </text>
+                      )}
+                    </g>
+                  )}
+                </g>
+              );
+            })
+          )}
+          <circle cx={C} cy={C} r={R_OUT} fill="url(#hp-shade)" pointerEvents="none" />
+        </g>
+        <circle cx={C} cy={C} r={R_IN - 4} fill="#151020" stroke="#ffc547" strokeOpacity={0.25} strokeWidth={1.5} />
+        {/* Pointer */}
+        <path d={`M${C - 11},${C - R_OUT - 16} L${C + 11},${C - R_OUT - 16} L${C},${C - R_OUT + 8} Z`} fill="#f5f0ff" stroke="#120f1a" strokeWidth={2} strokeLinejoin="round" />
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center text-center" role="status" aria-live="polite">
+        {winner ? (
+          <>
+            <span className="eyebrow">{winner.uid === myId ? 'Вы забрали' : winner.name}</span>
+            <Tickets n={winner.prize} className="font-display text-[24px] leading-tight text-win" />
+          </>
+        ) : (
+          <>
+            <span className="eyebrow">{state.phase === 'drawing' ? 'Крутим…' : 'В банке'}</span>
+            <Tickets n={state.total} className="font-display text-[26px] leading-tight" />
+            <span className="num mt-0.5 text-[12px] font-bold text-muted">
+              {running ? `${Math.ceil(left / 1000)} с` : state.entries.length === 1 ? 'ждём второго' : state.entries.length ? '' : 'пусто'}
+            </span>
+          </>
+        )}
       </div>
-      {drawing && (
-        <div className="absolute inset-y-0 w-1 -translate-x-1/2 bg-fg shadow-[0_0_14px_#fff]" style={{ left: `${pos * 100}%` }} />
-      )}
     </div>
   );
 }
@@ -93,20 +264,29 @@ export function Honeypot() {
   const [error, setError] = useState<string | null>(null);
   const [revealed, setRevealed] = useState<number | null>(null);
 
-  // Show the winner once the needle has stopped.
+  // The winner shows once the wheel has stopped.
+  async function landed(round: number) {
+    setRevealed(round);
+    if (!state?.winner) return;
+    if (state.winner.uid === me?.id) {
+      haptic.success();
+      play('bigwin');
+      const fresh = await api.me().catch(() => null);
+      if (fresh) credit(fresh.balance);
+    } else if (state.entries.some((e) => e.uid === me?.id)) play('lose');
+  }
+
+  // A soft knock whenever someone joins or adds to the pot.
+  const seen = useRef({ round: 0, total: 0 });
   useEffect(() => {
-    if (state?.phase !== 'drawing') return;
-    const round = state.round;
-    const t = setTimeout(async () => {
-      setRevealed(round);
-      if (state.winner?.uid === me?.id) {
-        haptic.success();
-        const fresh = await api.me().catch(() => null);
-        if (fresh) credit(fresh.balance);
-      }
-    }, 5200);
-    return () => clearTimeout(t);
-  }, [state?.phase, state?.round, state?.winner?.uid, me?.id]);
+    if (!state) return;
+    const prev = seen.current;
+    if (prev.round === state.round && state.total > prev.total) {
+      play('coin');
+      haptic.soft();
+    }
+    seen.current = { round: state.round, total: state.total };
+  }, [state?.round, state?.total]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function join() {
     if (busy || !state) return;
@@ -137,32 +317,28 @@ export function Honeypot() {
         </span>
       </div>
 
-      <section className="flex flex-col items-center gap-1 rounded-card border border-ticket/40 bg-[radial-gradient(120%_100%_at_50%_0%,#3a2a0a,#1c1727_70%)] px-4 py-5 text-center">
-        <div className="eyebrow">В банке</div>
-        <Tickets n={state?.total ?? 0} className="font-display text-[34px] leading-tight" />
-        <div className="text-sm font-bold" role="status" aria-live="polite">
+      <section className="relative overflow-hidden rounded-card border border-ticket/30 bg-[radial-gradient(90%_70%_at_50%_45%,#3a2a0a,#1c1727_75%)] py-5">
+        {state ? (
+          <PotWheel state={state} myId={me?.id} left={left} onLanded={landed} />
+        ) : (
+          <div className="mx-auto size-[300px] animate-pulse rounded-full bg-panel-2" />
+        )}
+        <p className="mt-3 px-4 text-center text-[13px] font-bold" aria-live="polite">
           {!state
             ? 'Загружаем…'
             : showWinner
               ? state.winner!.uid === me?.id
-                ? `Вы забрали ${formatTickets(state.winner!.prize)}!`
-                : `${state.winner!.name} забирает ${formatTickets(state.winner!.prize)}`
+                ? `Банк ваш: +${formatTickets(state.winner!.prize)}`
+                : `${state.winner!.name} забирает банк`
               : state.phase === 'drawing'
-                ? 'Выбираем победителя…'
+                ? 'Колесо решает…'
                 : state.phase === 'running'
-                  ? `Розыгрыш через ${Math.ceil(left / 1000)} с`
+                  ? 'Ещё можно вложить — доля растёт с вкладом'
                   : state.entries.length === 1
-                    ? 'Ждём второго игрока'
+                    ? 'Розыгрыш начнётся, как только зайдёт второй игрок'
                     : 'Банк пуст — вложите первым'}
-        </div>
-        {state?.phase === 'running' && (
-          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-line">
-            <div className="h-full rounded-full bg-ticket transition-[width] duration-200" style={{ width: `${(left / RUN_MS) * 100}%` }} />
-          </div>
-        )}
+        </p>
       </section>
-
-      {state && state.entries.length > 0 && <PotBar state={state} myId={me?.id} />}
 
       <div className="grid grid-cols-4 gap-2">
         {CHIPS.map((c) => (

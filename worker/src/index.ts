@@ -51,11 +51,17 @@ function adLimits(env: Env): AdLimits {
   };
 }
 
+function taskLimits(env: Env) {
+  return { tickets: int(env.TICKETS_PER_TASK, 50), cap: int(env.TASKS_DAILY_CAP, 10) };
+}
+
 function publicConfig(env: Env): PublicConfig {
   return {
     botUsername: env.BOT_USERNAME,
     ticketsPerAd: int(env.TICKETS_PER_AD, 10),
     adsDailyCap: int(env.ADS_DAILY_CAP, 30),
+    ticketsPerTask: taskLimits(env).tickets,
+    tasksDailyCap: taskLimits(env).cap,
     welcomeTickets: int(env.WELCOME_TICKETS, 50),
     lucky: LUCKY_DEFAULTS,
     adsgram: { rewardBlockId: env.ADSGRAM_REWARD_BLOCK, taskBlockId: env.ADSGRAM_TASK_BLOCK },
@@ -159,6 +165,20 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
     return json({ ok: true });
   }
 
+  // --- AdsGram task reward URL: /adsgram/task/<ADSGRAM_SECRET>?userid=[userId] ---
+  if (path.startsWith('/adsgram/task/')) {
+    const secret = path.slice('/adsgram/task/'.length);
+    if (!env.ADSGRAM_SECRET || !safeEqual(secret, env.ADSGRAM_SECRET)) return fail('forbidden', 403);
+    const userId = Number(url.searchParams.get('userid') ?? url.searchParams.get('userId'));
+    if (!Number.isSafeInteger(userId) || userId <= 0) return fail('bad_user', 400);
+    // While the app credits tasks itself, this callback would pay the same task twice.
+    if (env.ADS_CLIENT_CLAIM === '1') return json({ ok: true });
+    const t = taskLimits(env);
+    const r = await bank(env).taskReward(userId, t.tickets, t.cap);
+    if (!r.credited) console.log('adsgram task skipped', userId, r.reason);
+    return json({ ok: true });
+  }
+
   // --- Mini app API -----------------------------------------------------
   if (!path.startsWith('/api/')) return fail('not_found', 404);
 
@@ -196,7 +216,8 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
     if (!me) return fail('unauthorized', 401);
     const ads = await bank(env).adStatus(uid);
     const writeOk = await bank(env).writeOk(uid);
-    return json({ ...me, ads, writeOk });
+    const tasksToday = await bank(env).tasksToday(uid);
+    return json({ ...me, ads, writeOk, tasksToday });
   }
 
   // The player allowed the bot to message them (Telegram.WebApp.requestWriteAccess).
@@ -371,6 +392,13 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
         : await bank(env).placeLucky(uid, body.collectionId, Number(body.stake), key);
     if (!r.ok) return fail(r.code, r.code === 'no_funds' ? 402 : 409, r.message);
     return json(r.value);
+  }
+
+  // Same fallback for tasks: the app reports AdsGram's "reward" event.
+  if (path === '/api/tasks/claim' && method === 'POST') {
+    if (env.ADS_CLIENT_CLAIM !== '1') return fail('disabled', 403);
+    const t = taskLimits(env);
+    return json(await bank(env).taskReward(uid, t.tickets, t.cap));
   }
 
   // Fallback while AdsGram's server-side reward URL is not enabled for the platform.

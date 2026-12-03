@@ -15,6 +15,8 @@ export interface Env {
   TICKET_USD_MICROS: string;
   PRICE_BUFFER_BPS: string;
   TICKETS_PER_AD: string;
+  TICKETS_PER_TASK?: string;
+  TASKS_DAILY_CAP?: string;
   ADS_DAILY_CAP: string;
   ADS_COOLDOWN_SEC: string;
   WELCOME_TICKETS: string;

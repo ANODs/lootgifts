@@ -499,6 +499,26 @@ export class Bank extends DurableObject<Env> {
     });
   }
 
+  // --- AdsGram tasks (subscribe to a channel, open a mini app) ---------------
+
+  /** Tasks rewarded today (UTC). */
+  tasksToday(userId: number, nowSec = Math.floor(Date.now() / 1000)): number {
+    const dayStart = nowSec - (nowSec % 86_400);
+    return Number(
+      this.sql.exec("SELECT COUNT(*) AS n FROM ledger WHERE user_id = ? AND kind = 'task' AND ts >= ?", userId, dayStart).one().n,
+    );
+  }
+
+  /** Pays one completed task, up to `cap` a day. */
+  taskReward(userId: number, tickets: number, cap: number, nowSec = Math.floor(Date.now() / 1000)) {
+    const user = this.userRow(userId);
+    if (!user) return { credited: false, reason: 'no_user', balance: 0, today: 0 };
+    const today = this.tasksToday(userId, nowSec);
+    if (today >= cap) return { credited: false, reason: 'cap', balance: Number(user.balance), today };
+    const r = this.apply(userId, tickets, 'task', `${userId}:${utcDay(nowSec)}:${today}`, 'Задание партнёра', nowSec);
+    return { credited: r.applied, reason: r.applied ? undefined : 'duplicate', balance: r.balance, today: today + (r.applied ? 1 : 0) };
+  }
+
   adStatus(userId: number, nowSec = Math.floor(Date.now() / 1000)) {
     const a = this.adRow(userId, nowSec);
     return { viewsToday: a.views, lastAt: a.lastAt };
