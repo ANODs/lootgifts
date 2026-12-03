@@ -8,53 +8,16 @@ import { useBack } from './back';
 import { motion } from './motion';
 import { setState, useStore, type Game, type Tab } from './store';
 import { haptic } from './tg';
+import type { Icon as PhIcon } from '@phosphor-icons/react';
+import { CubeIcon, GameControllerIcon, GiftIcon, I, PhTicketIcon, PlusIcon, UserIcon } from './icons';
 import { TicketIcon } from './ui';
 
-export const TABS: { id: Tab; label: string; icon: ReactNode }[] = [
-  { id: 'earn', label: 'Билеты', icon: <TicketIcon className="size-[26px]" /> },
-  {
-    id: 'games',
-    label: 'Игры',
-    icon: (
-      <svg viewBox="0 0 24 24" className="size-[26px]" aria-hidden="true">
-        <rect x="3" y="6" width="18" height="12" rx="6" fill="none" stroke="currentColor" strokeWidth="2" />
-        <path d="M8 10v4M6 12h4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-        <circle cx="15.5" cy="11" r="1.3" fill="currentColor" />
-        <circle cx="17.5" cy="13.5" r="1.3" fill="currentColor" />
-      </svg>
-    ),
-  },
-  {
-    id: 'cases',
-    label: 'Кейсы',
-    icon: (
-      <svg viewBox="0 0 24 24" className="size-[26px]" aria-hidden="true">
-        <path d="M3.5 8.5 12 4l8.5 4.5v7L12 20l-8.5-4.5z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
-        <path d="M3.5 8.5 12 13l8.5-4.5M12 13v7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
-      </svg>
-    ),
-  },
-  {
-    id: 'market',
-    label: 'Маркет',
-    icon: (
-      <svg viewBox="0 0 24 24" className="size-[26px]" aria-hidden="true">
-        <rect x="3.5" y="9" width="17" height="11.5" rx="2.5" fill="none" stroke="currentColor" strokeWidth="2" />
-        <path d="M2.5 9h19M12 9v11.5" stroke="currentColor" strokeWidth="2" />
-        <path d="M12 8.5C9.5 8.5 7 7.6 7 5.6 7 3.2 10.5 3.6 12 8.5Zm0 0c2.5 0 5-.9 5-2.9 0-2.4-3.5-2-5 2.9Z" fill="currentColor" />
-      </svg>
-    ),
-  },
-  {
-    id: 'profile',
-    label: 'Профиль',
-    icon: (
-      <svg viewBox="0 0 24 24" className="size-[26px]" aria-hidden="true">
-        <circle cx="12" cy="8.5" r="4" fill="currentColor" />
-        <path d="M4 20.5c.8-4 4-6 8-6s7.2 2 8 6" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
-      </svg>
-    ),
-  },
+export const TABS: { id: Tab; label: string; icon: PhIcon }[] = [
+  { id: 'earn', label: 'Билеты', icon: PhTicketIcon },
+  { id: 'games', label: 'Игры', icon: GameControllerIcon },
+  { id: 'cases', label: 'Кейсы', icon: CubeIcon },
+  { id: 'market', label: 'Маркет', icon: GiftIcon },
+  { id: 'profile', label: 'Профиль', icon: UserIcon },
 ];
 
 export const GAME_TITLES: Record<Game, string> = {
@@ -83,14 +46,14 @@ function BalancePill() {
       className="press ticket-sm relative flex h-9 items-center gap-1.5 pl-3.5 pr-1 disabled:opacity-80"
     >
       <TicketIcon className="size-4" />
-      <span className="num font-display text-[15px] font-bold">{status === 'booting' ? '···' : formatTickets(balance)}</span>
-      <span className="ml-1 flex size-7 items-center justify-center rounded-full bg-ticket-ink text-[17px] font-extrabold leading-none text-ticket">
-        +
+      <span className="num text-[16px] font-extrabold tracking-[-0.01em]">{status === 'booting' ? '···' : formatTickets(balance)}</span>
+      <span className="ml-1 flex size-7 items-center justify-center rounded-full bg-ticket-ink text-ticket">
+        <I icon={PlusIcon} size={16} weight="bold" />
       </span>
       {credit && (
         <span
           key={credit.at}
-          className="num font-display pointer-events-none absolute -bottom-6 right-1 rounded-full bg-win px-2 py-0.5 text-[12px] font-bold text-ink"
+          className="num pointer-events-none absolute -bottom-6 right-1 rounded-full bg-win px-2 py-0.5 text-[13px] font-extrabold text-ink"
           style={{ animation: 'credit 1.8s ease forwards' }}
         >
           +{formatTickets(credit.amount)}
@@ -115,8 +78,13 @@ export function TopBar() {
   return (
     <header className="glass-bar fixed inset-x-0 top-0 z-40" style={{ paddingTop: 'var(--safe-top)' }}>
       <div className="mx-auto flex h-14 max-w-[520px] items-center justify-between gap-3 px-4">
-        <div className="flex min-w-0 items-center gap-2">
-          <h1 key={title} className="font-display truncate text-[20px] font-bold" style={{ animation: 'fade 220ms ease' }}>
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          {/* One line, always: tab names in Unbounded, long case and game names in Onest. */}
+          <h1
+            key={title}
+            className={`min-w-0 truncate font-bold ${openCase || builder ? 'text-[17px]' : 'text-[20px]'}`}
+            style={{ animation: 'fade 220ms ease', fontFamily: openCase || builder ? 'var(--font-body)' : undefined }}
+          >
             {title}
           </h1>
         </div>
@@ -280,7 +248,14 @@ export function Dock() {
               style={{ width: SLOT }}
             >
               <span ref={(el) => void (icons.current[i] = el)} className="transition-colors duration-150">
-                {t.icon}
+                {/* Filled and popping when active, duotone otherwise (DESIGN.md §5). */}
+                <I
+                  key={i === active ? 'on' : 'off'}
+                  icon={t.icon}
+                  size={26}
+                  weight={i === active ? 'fill' : 'duotone'}
+                  motion={i === active ? 'pop' : undefined}
+                />
               </span>
             </button>
           ))}

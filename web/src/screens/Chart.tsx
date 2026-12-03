@@ -25,7 +25,7 @@ import { credit } from '../Topup';
 import { getState, setState, useStore } from '../store';
 import { haptic } from '../tg';
 import { useLive } from '../useLive';
-import { BetChips } from '../ui';
+import { BetChips, Rules } from '../ui';
 
 /** How far (ticks) the drawn line runs behind the server clock. */
 const DELAY = 12;
@@ -159,7 +159,7 @@ export function Chart() {
       const serverTick = (serverNow() - s.t0) / CHART_TICK_MS;
 
       // Grid and open cells.
-      ctx.font = '700 10px "Manrope Variable", system-ui, sans-serif';
+      ctx.font = '700 11px "Onest Variable", system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       for (let col = colA; col <= colB; col++) {
@@ -230,9 +230,9 @@ export function Chart() {
         roundRect(ctx, x0 + 2, y0 + 2, x1 - x0 - 4, y1 - y0 - 4, 7);
         ctx.fill();
         ctx.fillStyle = won ? '#06281a' : over ? 'rgba(255,255,255,0.55)' : '#3a2400';
-        ctx.font = '800 10px "Manrope Variable", system-ui, sans-serif';
+        ctx.font = '800 12px "Onest Variable", system-ui, sans-serif';
         ctx.fillText(won ? `+${short(Math.floor((bet.amount * bet.mult) / 100))}` : short(bet.amount), (x0 + x1) / 2, (y0 + y1) / 2 - 5);
-        ctx.font = '700 9px "Manrope Variable", system-ui, sans-serif';
+        ctx.font = '700 10px "Onest Variable", system-ui, sans-serif';
         ctx.fillText(fmtMult(bet.mult), (x0 + x1) / 2, (y0 + y1) / 2 + 6);
         const t = seen ? (nowMs - seen.at) / 700 : 1;
         if (seen?.won && t < 1) {
@@ -286,7 +286,7 @@ export function Chart() {
       ctx.arc(xNow, Y(tip), 5, 0, Math.PI * 2);
       ctx.fill();
       const label = fmtPrice(Math.round(tip));
-      ctx.font = '800 11px "Manrope Variable", system-ui, sans-serif';
+      ctx.font = '800 12px "Onest Variable", system-ui, sans-serif';
       const lw = ctx.measureText(label).width + 12;
       ctx.fillStyle = '#ffc547';
       roundRect(ctx, 4, Y(tip) - 10, lw, 20, 6);
@@ -344,7 +344,7 @@ export function Chart() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-center justify-between text-[12px] text-muted">
+      <div className="flex items-center justify-between t-label text-muted">
         <span>{open.length ? `Открыто ставок: ${open.length} · ${formatTickets(open.reduce((a, b) => a + b.amount, 0))} билетов` : 'Жмите клетку впереди линии'}</span>
         <span className="flex items-center gap-1.5">
           <span className={`size-2 rounded-full ${online ? 'bg-win' : 'bg-hot'}`} aria-hidden="true" />
@@ -376,11 +376,16 @@ export function Chart() {
         <BetChips value={amount} onChange={setAmount} max={maxBet} />
       </div>
 
-      <p className="text-[12px] leading-relaxed text-muted">
+      <Rules>
+
+        <p>
         Колонка — 2 секунды, строка — коридор цены. Если курс хоть раз окажется в клетке, ставка умножается на её множитель.
         Множитель — 94% от честного шанса, посчитанного по уже опубликованному курсу. Путь курса задан заранее: хэш сида{' '}
         <span className="num font-mono">{state?.hash.slice(0, 12)}…</span> публикуется за эпоху вперёд, сид раскрывается после.
-      </p>
+
+        </p>
+
+      </Rules>
     </div>
   );
 }

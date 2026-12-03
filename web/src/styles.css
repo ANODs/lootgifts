@@ -1,5 +1,5 @@
 @import '@fontsource-variable/unbounded';
-@import '@fontsource-variable/manrope';
+@import '@fontsource-variable/onest';
 @import 'tailwindcss';
 
 /*
@@ -21,10 +21,11 @@
   --color-win: #4be3a0;        /* semantic: credited, won */
   --color-gram: #6aa8ff;       /* marketplace prices in GRAM */
 
+  /* Type: Unbounded only for titles >= 18px and hero numbers; Onest for the rest (DESIGN.md §2). */
   --font-display: 'Unbounded Variable', 'Arial Black', system-ui, sans-serif;
-  --font-body: 'Manrope Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-body: 'Onest Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
 
-  --radius-card: 18px;
+  --radius-card: 20px;
 }
 
 :root {
@@ -53,28 +54,70 @@ body {
   color: var(--color-fg);
   font-family: var(--font-body);
   font-size: 15px;
-  line-height: 1.45;
+  font-weight: 500;
+  line-height: 1.4;
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior: none;
 }
 
-h1,
-h2,
-h3 {
-  font-family: var(--font-display);
-  text-wrap: balance;
-  letter-spacing: -0.01em;
+/* In the base layer so utilities (truncate, font-*) win over it. */
+@layer base {
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    text-wrap-style: balance;
+    letter-spacing: -0.01em;
+  }
 }
 
 .num {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+/* Type scale (DESIGN.md §2). Minimum 12px. */
+.t-hero {
+  font-family: var(--font-display);
+  font-size: 32px;
+  line-height: 36px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
+}
+.t-display {
+  font-family: var(--font-display);
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.t-title {
+  font-size: 17px;
+  line-height: 22px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.t-body {
+  font-size: 15px;
+  line-height: 21px;
+  font-weight: 500;
+}
+.t-label {
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+}
+.t-micro {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 700;
 }
 
 .eyebrow {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--color-muted);
 }
@@ -408,5 +451,65 @@ input[type='range']::-moz-range-thumb {
 @media (prefers-reduced-motion: reduce) {
   .glow {
     animation: none;
+  }
+}
+
+/* --- Icon motion (DESIGN.md §5) ------------------------------------------ */
+.ic {
+  display: inline-block;
+  flex-shrink: 0;
+  transform-origin: 50% 60%;
+}
+.ic-pop {
+  animation: ic-pop 360ms cubic-bezier(0.3, 1.6, 0.5, 1) both;
+}
+@keyframes ic-pop {
+  0% { transform: scale(0.7); }
+  60% { transform: scale(1.15); }
+  100% { transform: scale(1); }
+}
+.ic-tap {
+  transition: transform 140ms ease;
+}
+:active > .ic-tap,
+.ic-tap:active {
+  transform: scale(0.86);
+}
+.ic-wiggle {
+  animation: ic-wiggle 2.4s ease-in-out infinite;
+}
+@keyframes ic-wiggle {
+  0%, 75%, 100% { transform: rotate(0); }
+  80% { transform: rotate(-12deg); }
+  85% { transform: rotate(10deg); }
+  90% { transform: rotate(-6deg); }
+  95% { transform: rotate(3deg); }
+}
+.ic-bob {
+  animation: ic-bob 2.8s ease-in-out infinite;
+}
+@keyframes ic-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-3px); }
+}
+.ic-spin {
+  animation: ic-spin 900ms linear infinite;
+}
+@keyframes ic-spin {
+  to { transform: rotate(360deg); }
+}
+.ic-draw path,
+.ic-draw polyline {
+  stroke-dasharray: 60;
+  stroke-dashoffset: 60;
+  animation: ic-draw 500ms ease-out forwards;
+}
+@keyframes ic-draw {
+  to { stroke-dashoffset: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ic-pop, .ic-wiggle, .ic-bob, .ic-spin, .ic-draw path, .ic-draw polyline {
+    animation: none;
+    stroke-dashoffset: 0;
   }
 }

@@ -8,7 +8,7 @@ import { api, ApiError } from '../api';
 import { getState, setState, useStore } from '../store';
 import { haptic } from '../tg';
 import { play } from '../sound';
-import { BetChips, Tickets } from '../ui';
+import { BetChips, Cost, FairButton, Rules, Tickets } from '../ui';
 import { Fairness } from './Fairness';
 
 const W = 320;
@@ -134,9 +134,7 @@ export function Plinko() {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex justify-end">
-        <button type="button" onClick={() => setFair(true)} className="press text-[12px] font-bold text-ticket">
-          Честность ✓
-        </button>
+        <FairButton onClick={() => setFair(true)} />
       </div>
       <Fairness open={fair} onClose={() => setFair(false)} />
 
@@ -167,7 +165,7 @@ export function Plinko() {
                   fontSize={x >= 1000 ? 6.6 : 7.4}
                   fontWeight={800}
                   fill="#120f1a"
-                  fontFamily="Manrope Variable, system-ui, sans-serif"
+                  fontFamily="Onest Variable, system-ui, sans-serif"
                 >
                   {x >= 1000 ? Math.round(x / 100) : (x / 100).toFixed(x % 100 === 0 ? 0 : 1)}
                 </text>
@@ -185,7 +183,7 @@ export function Plinko() {
         {recent.map((r) => (
           <span
             key={r.at}
-            className="num shrink-0 rounded-lg px-2 py-1 text-[11px] font-extrabold text-ink"
+            className="num shrink-0 rounded-lg px-2 py-1 text-[12px] font-extrabold text-ink"
             style={{ background: binColor(r.x) }}
           >
             {fmtX(r.x)}
@@ -214,14 +212,16 @@ export function Plinko() {
         type="button"
         disabled={status !== 'ready' || bet > balance}
         onClick={drop}
-        className="press font-display flex h-14 items-center justify-center gap-2 rounded-2xl bg-hot text-[15px] font-bold text-white disabled:bg-panel-2 disabled:text-muted"
+        className="press t-body flex h-14 items-center justify-center gap-2 rounded-2xl bg-hot font-bold text-white disabled:bg-panel-2 disabled:text-muted"
       >
-        Бросить · <Tickets n={bet} />
+        Бросить <Cost n={bet} />
       </button>
-      <p className="text-[12px] leading-relaxed text-muted">
+      <Rules>
+        <p>
         Путь шарика — 12 честных «влево/вправо» из вашего сида. Крайние лунки редкие: ×{formatTickets(table[0] / 100)} выпадает
         примерно раз в 4096 бросков. Отдача около 96% на любом риске.
-      </p>
+        </p>
+      </Rules>
     </div>
   );
 }

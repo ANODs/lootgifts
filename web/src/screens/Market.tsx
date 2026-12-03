@@ -6,6 +6,7 @@ import { api, ApiError, newKey } from '../api';
 import { GiftAnimation } from '../GiftAnimation';
 import { setState, useStore } from '../store';
 import { haptic } from '../tg';
+import { I, SortAscendingIcon, SortDescendingIcon } from '../icons';
 import { Pill, Screen, Sheet, TicketIcon, Tickets } from '../ui';
 
 type Sort = 'cheap' | 'expensive';
@@ -30,7 +31,7 @@ function GiftCard({ item, balance, onOpen }: { item: MarketItem; balance: number
         </span>
       </div>
       <div className="min-w-0 px-0.5">
-        <div className="truncate text-[13.5px] font-bold">{item.name}</div>
+        <div className="truncate text-[14px] font-bold">{item.name}</div>
         <Tickets n={item.priceTickets} className="text-[15px]" />
       </div>
       <div className="mx-0.5 h-1 overflow-hidden rounded-full bg-line" aria-hidden="true">
@@ -82,7 +83,7 @@ function RollMeter({ chance, result }: { chance: number; result: LuckyResponse |
         className="absolute inset-y-1 w-1 -translate-x-1/2 rounded-full bg-fg shadow-[0_0_12px_#fff8]"
         style={{ left: `${pos * 100}%` }}
       />
-      <div className="absolute inset-0 flex items-center justify-between px-3 text-[11px] font-bold">
+      <div className="absolute inset-0 flex items-center justify-between px-3 text-[12px] font-bold">
         <span className="text-win">Выигрыш</span>
         <span className="text-muted">Мимо</span>
       </div>
@@ -133,14 +134,14 @@ function LuckyBuy({ item, balance }: { item: MarketItem; balance: number }) {
         <div className="rounded-2xl bg-panel-2 p-3">
           <div className="eyebrow">Ставка</div>
           <Tickets n={stake} className="mt-1 text-xl" />
-          <div className="num text-[12px] text-muted">{Math.round((stake / item.priceTickets) * 100)}% цены</div>
+          <div className="num t-label text-muted">{Math.round((stake / item.priceTickets) * 100)}% цены</div>
         </div>
         <div className="rounded-2xl bg-panel-2 p-3">
           <div className="eyebrow">Шанс</div>
           <div className="num font-display mt-1 text-xl font-bold text-win">
             {q ? (q.chance * 100).toFixed(q.chance < 0.1 ? 2 : 1) : '—'}%
           </div>
-          <div className="num text-[12px] text-muted">максимум {Math.round(LUCKY_DEFAULTS.maxChance * 100)}%</div>
+          <div className="num t-label text-muted">максимум {Math.round(LUCKY_DEFAULTS.maxChance * 100)}%</div>
         </div>
       </div>
 
@@ -202,7 +203,7 @@ function LuckyBuy({ item, balance }: { item: MarketItem; balance: number }) {
         type="button"
         onClick={roll}
         disabled={busy || short || soldOut || status !== 'ready'}
-        className="press font-display h-14 rounded-2xl bg-hot text-[15px] font-bold text-white disabled:bg-panel-2 disabled:text-muted"
+        className="press t-body h-14 rounded-2xl bg-hot font-bold text-white disabled:bg-panel-2 disabled:text-muted"
       >
         {busy
           ? 'Бросаем…'
@@ -212,10 +213,7 @@ function LuckyBuy({ item, balance }: { item: MarketItem; balance: number }) {
               ? `Не хватает ${formatTickets(stake - balance)} билетов`
               : `Испытать удачу за ${formatTickets(stake)}`}
       </button>
-      <p className="text-[12px] leading-relaxed text-muted">
-        Платите часть цены — получаете шанс забрать подарок целиком. Не повезло — ставка сгорает. Бросок делает
-        сервер, результат сохраняется в истории.
-      </p>
+      <p className="t-label text-center text-muted">Не повезло — ставка сгорает</p>
     </div>
   );
 }
@@ -285,7 +283,7 @@ function BuyNow({ item, balance, onDone }: { item: MarketItem; balance: number; 
             type="button"
             disabled={busy}
             onClick={buy}
-            className="press font-display h-14 rounded-2xl bg-ticket text-[15px] font-bold text-ticket-ink"
+            className="press t-body h-14 rounded-2xl bg-ticket font-bold text-ticket-ink"
           >
             {busy ? 'Покупаем…' : `Списать ${formatTickets(item.priceTickets)}`}
           </button>
@@ -297,7 +295,7 @@ function BuyNow({ item, balance, onDone }: { item: MarketItem; balance: number; 
           onClick={() => {
             setConfirm(true);
           }}
-          className="press font-display h-14 rounded-2xl bg-ticket text-[15px] font-bold text-ticket-ink disabled:bg-panel-2 disabled:text-muted"
+          className="press t-body h-14 rounded-2xl bg-ticket font-bold text-ticket-ink disabled:bg-panel-2 disabled:text-muted"
         >
           {soldOut
             ? 'Нет в наличии'
@@ -307,10 +305,7 @@ function BuyNow({ item, balance, onDone }: { item: MarketItem; balance: number; 
         </button>
       )}
       {error && <p className="text-sm text-hot">{error}</p>}
-      <p className="text-[12px] leading-relaxed text-muted">
-        Подарок покупается на Portals в момент заказа и приходит вам в Telegram. Если купить не выйдет, билеты
-        вернутся. Цена следует за рынком и обновляется каждые 10 минут.
-      </p>
+      <p className="t-label text-center text-muted">Придёт в Telegram. Не выйдет — билеты вернутся</p>
     </div>
   );
 }
@@ -330,7 +325,7 @@ function GiftSheet({ item, onClose, onOrdered }: { item: MarketItem | null; onCl
             <div className="min-w-0">
               <h2 className="text-xl font-bold">{item.name}</h2>
               <Tickets n={item.priceTickets} className="mt-1 text-lg" />
-              <div className="num mt-1 text-[12px] text-muted">
+              <div className="num mt-1 t-label text-muted">
                 на Portals от <span className="font-bold text-gram">{item.floorGram} GRAM</span> · выпуск{' '}
                 {item.supply.toLocaleString('ru-RU')}
               </div>
@@ -397,7 +392,7 @@ export function Market() {
     <Screen
       right={
         data && data.updatedAt > 0 ? (
-          <span className="num pb-1 text-[11px] text-muted">1 GRAM ≈ ${Number(data.gramUsd).toFixed(2)}</span>
+          <span className="num pb-1 t-label text-muted">1 GRAM ≈ ${Number(data.gramUsd).toFixed(2)}</span>
         ) : undefined
       }
     >
@@ -416,15 +411,11 @@ export function Market() {
         <button
           type="button"
           onClick={() => setSort((s) => (s === 'cheap' ? 'expensive' : 'cheap'))}
-          className="press h-11 shrink-0 rounded-2xl border border-line bg-panel px-3 text-[13px] font-bold text-fg"
+          aria-label={sort === 'cheap' ? 'Сначала дешёвые' : 'Сначала дорогие'}
+          className="press flex size-11 shrink-0 items-center justify-center rounded-2xl border border-line bg-panel text-fg"
         >
-          {sort === 'cheap' ? 'Дешевле ↑' : 'Дороже ↓'}
+          <I key={sort} icon={sort === 'cheap' ? SortAscendingIcon : SortDescendingIcon} size={22} motion="pop" />
         </button>
-      </div>
-
-      <div className="flex items-center gap-2 rounded-card bg-panel/60 px-3 py-2.5 text-[12.5px] text-muted">
-        <TicketIcon className="size-4 shrink-0 text-ticket" />
-        Полоска под подарком — сколько вы уже накопили на него.
       </div>
 
       {error && <p className="text-sm text-hot">{error}</p>}

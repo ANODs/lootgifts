@@ -45,3 +45,12 @@ export function themeOf(c: CaseCard): Theme {
 export function topPrize(c: CaseCard): CaseItemView {
   return c.items.reduce((a, b) => (b.value > a.value ? b : a), c.items[0]);
 }
+
+/**
+ * Unbounded is wide: a case title gets 22 px only when it is short and has no
+ * long word, otherwise 18 px (about 10 letters a line), two lines at most.
+ */
+export function caseTitleClass(name: string, compact = false): string {
+  const longest = Math.max(0, ...name.split(/\s+/).map((w) => [...w].length));
+  return !compact && name.length <= 10 && longest <= 7 ? 'text-[22px] leading-[28px]' : 'text-[18px] leading-[23px]';
+}

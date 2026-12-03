@@ -10,7 +10,7 @@ import { setState, useStore } from '../store';
 import { play } from '../sound';
 import { haptic } from '../tg';
 import { useCountdown, useLive } from '../useLive';
-import { Tickets } from '../ui';
+import { Cost, Rules, Tickets } from '../ui';
 
 const CHIPS = [10, 50, 100, 500];
 const RUN_MS = 30_000;
@@ -243,7 +243,7 @@ function PotWheel({
           <>
             <span className="eyebrow">{state.phase === 'drawing' ? 'Крутим…' : 'В банке'}</span>
             <Tickets n={state.total} className="font-display text-[26px] leading-tight" />
-            <span className="num mt-0.5 text-[12px] font-bold text-muted">
+            <span className="num mt-0.5 t-label font-bold text-muted">
               {running ? `${Math.ceil(left / 1000)} с` : state.entries.length === 1 ? 'ждём второго' : state.entries.length ? '' : 'пусто'}
             </span>
           </>
@@ -311,7 +311,7 @@ export function Honeypot() {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-end">
-        <span className="flex items-center gap-1.5 text-[12px] text-muted">
+        <span className="flex items-center gap-1.5 t-label text-muted">
           <span className={`size-2 rounded-full ${online ? 'bg-win' : 'bg-hot'}`} aria-hidden="true" />
           {online ? `Банк №${state?.round ?? '…'}` : 'Подключаемся…'}
         </span>
@@ -359,12 +359,12 @@ export function Honeypot() {
         type="button"
         disabled={!state || state.phase === 'drawing' || busy || status !== 'ready'}
         onClick={join}
-        className="press font-display flex h-14 items-center justify-center gap-2 rounded-2xl bg-ticket text-[15px] font-bold text-ticket-ink disabled:bg-panel-2 disabled:text-muted"
+        className="press t-body flex h-14 items-center justify-center gap-2 rounded-2xl bg-ticket font-bold text-ticket-ink disabled:bg-panel-2 disabled:text-muted"
       >
-        {busy ? '…' : mine ? <>Добавить · <Tickets n={chip} /></> : <>Вложить · <Tickets n={chip} /></>}
+        {busy ? '…' : mine ? <>Добавить <Cost n={chip} /></> : <>Вложить <Cost n={chip} /></>}
       </button>
       {mine && (
-        <p className="num text-center text-[12px] text-muted">
+        <p className="num text-center t-label text-muted">
           Ваш вклад {formatTickets(mine.amount)} · шанс {(myChance * 100).toFixed(1)}%
         </p>
       )}
@@ -378,7 +378,7 @@ export function Honeypot() {
               <li key={e.uid} className="flex items-center gap-2.5 rounded-xl bg-panel px-3 py-2">
                 <span className="size-3 shrink-0 rounded-full" style={{ background: colorFor(i, e.uid === me?.id) }} />
                 <span className="min-w-0 flex-1 truncate text-sm font-bold">{e.uid === me?.id ? 'Вы' : e.name}</span>
-                <span className="num text-[12px] text-muted">{((e.amount / state.total) * 100).toFixed(1)}%</span>
+                <span className="num t-label text-muted">{((e.amount / state.total) * 100).toFixed(1)}%</span>
                 <Tickets n={e.amount} className="text-sm" />
               </li>
             ))}
@@ -389,7 +389,7 @@ export function Honeypot() {
         <section className="flex flex-col gap-1.5">
           <div className="eyebrow px-1">Прошлые банки</div>
           {state.history.slice(0, 5).map((h) => (
-            <div key={h.round} className="flex items-center justify-between rounded-xl bg-panel/60 px-3 py-2 text-[12.5px]">
+            <div key={h.round} className="flex items-center justify-between rounded-xl bg-panel/60 px-3 py-2 text-[13px]">
               <span className="truncate">
                 №{h.round} · <span className="font-bold">{h.winner}</span>
               </span>
@@ -401,11 +401,16 @@ export function Honeypot() {
         </section>
       )}
 
-      <p className="text-[12px] leading-relaxed text-muted">
+      <Rules>
+
+        <p>
         Каждый билет — один шанс. Победный билет выбирается из хэша раунда{' '}
         <span className="num font-mono">{state?.hash.slice(0, 12)}…</span>, сид раскрывается после розыгрыша. Комиссия 5%. Если за 10
         минут никто не присоединится, вклад вернётся.
-      </p>
+
+        </p>
+
+      </Rules>
     </div>
   );
 }

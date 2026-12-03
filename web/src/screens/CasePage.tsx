@@ -9,9 +9,10 @@ import { api, ApiError, newKey } from '../api';
 import { play } from '../sound';
 import { credit } from '../Topup';
 import { getState, setState, useStore } from '../store';
-import { rarity, themeOf } from '../caseStyle';
+import { caseTitleClass, rarity, themeOf } from '../caseStyle';
 import { haptic } from '../tg';
-import { Pill, TicketIcon, Tickets } from '../ui';
+import { CircleNotchIcon, CubeIcon, I, UserIcon } from '../icons';
+import { Pill, Rules, TicketIcon, Tickets } from '../ui';
 import { GiftSpill } from './Cases';
 
 const TILE = 92; // px including the gap
@@ -169,13 +170,13 @@ function Reveal({ result }: { result: CaseOpenResponse }) {
       <div className="pop relative" style={{ filter: `drop-shadow(0 10px 24px ${r.color}88)` }}>
         <Prize it={result.item} big />
       </div>
-      <div className="relative mt-2 text-[11px] font-extrabold uppercase tracking-[0.14em]" style={{ color: r.color }}>
+      <div className="relative mt-2 text-[12px] font-extrabold uppercase tracking-[0.14em]" style={{ color: r.color }}>
         {r.label}
       </div>
       <div className={`font-display relative mt-0.5 text-[20px] font-bold ${big ? 'text-win' : 'text-fg'}`}>
         {result.item.kind === 'gift' ? result.item.name : `+${formatTickets(result.item.value)} билетов`}
       </div>
-      <div className="relative mt-1 text-[12.5px] text-fg/65">
+      <div className="relative mt-1 text-[13px] text-fg/65">
         {result.item.kind === 'gift' ? 'Покупаем подарок на Portals — придёт вам в Telegram, статус в профиле.' : 'Уже на балансе.'}
       </div>
     </div>
@@ -251,17 +252,25 @@ export function CasePage({ id }: { id: string }) {
         }}
       >
         <GiftSpill c={c} height={190} />
-        <div className="relative z-[1] flex h-full max-w-[60%] flex-col justify-between p-5">
-          <div>
-            <div className="font-mono text-[10px] font-bold uppercase tracking-[0.14em]" style={{ color: theme.accent }}>
-              {c.author ? `Кейс · ${c.author.name}` : 'Кейс Loot Gifts'}
+        {/* The text keeps to the left 56%; the gifts spill on the right. */}
+        <div className="relative z-[1] flex h-full w-[56%] flex-col justify-between p-5 [text-shadow:0_2px_12px_#0009]">
+          <div className="min-w-0">
+            {c.author && (
+              <div className="t-micro inline-flex max-w-full items-center gap-1 truncate" style={{ color: theme.accent }}>
+                <I icon={UserIcon} size={14} weight="fill" /> {c.author.name}
+              </div>
+            )}
+            <div className={`font-display mt-1 line-clamp-2 break-words font-bold ${caseTitleClass(c.name)}`}>
+              {c.name}
             </div>
-            <div className="font-display mt-1 text-[26px] font-bold leading-tight">{c.name}</div>
           </div>
-          <div className="flex flex-col gap-1.5">
+          <div className="flex flex-col gap-1">
             <Tickets n={c.price} className="font-display text-[24px]" />
-            <div className="num text-[11.5px] font-bold text-fg/60">
-              Отдача {(c.rtp / 100).toFixed(0)}% · {c.opens.toLocaleString('ru-RU')} откр.
+            <div className="num t-micro flex items-center gap-2 text-fg/60">
+              <span>RTP {(c.rtp / 100).toFixed(0)}%</span>
+              <span className="inline-flex items-center gap-1">
+                <I icon={CubeIcon} size={14} /> {c.opens.toLocaleString('ru-RU')}
+              </span>
             </div>
           </div>
         </div>
@@ -278,9 +287,24 @@ export function CasePage({ id }: { id: string }) {
         type="button"
         disabled={busy || !c.inStock || status !== 'ready' || c.price > balance}
         onClick={open}
-        className="press font-display flex h-14 items-center justify-center gap-2 rounded-2xl bg-ticket text-[15px] font-bold text-ticket-ink disabled:bg-panel-2 disabled:text-muted"
+        className="press t-body flex h-14 items-center justify-center gap-2 rounded-2xl bg-ticket font-bold text-ticket-ink disabled:bg-panel-2 disabled:text-muted"
       >
-        {busy ? 'Открываем…' : !c.inStock ? 'Нет в наличии' : c.price > balance ? 'Не хватает билетов' : <>Открыть · <Tickets n={c.price} /></>}
+        {busy ? (
+          <>
+            <I icon={CircleNotchIcon} size={20} weight="bold" motion="spin" /> Открываем…
+          </>
+        ) : !c.inStock ? (
+          'Нет в наличии'
+        ) : c.price > balance ? (
+          'Не хватает билетов'
+        ) : (
+          <>
+            Открыть
+            <span className="num inline-flex items-center gap-1 rounded-full bg-black/12 px-2.5 py-0.5">
+              <TicketIcon className="size-4" /> {formatTickets(c.price)}
+            </span>
+          </>
+        )}
       </button>
 
       <section className="flex flex-col gap-2">
@@ -292,14 +316,14 @@ export function CasePage({ id }: { id: string }) {
               className="relative flex flex-col items-center gap-1 overflow-hidden rounded-2xl border p-2.5 pt-3 text-center"
               style={{ borderColor: `${rarity(it).color}40`, background: `radial-gradient(120% 90% at 50% 0%, ${rarity(it).deep}cc, #1c1727 75%)` }}
             >
-              <span className="num absolute right-2 top-2 rounded-full bg-black/40 px-1.5 py-0.5 text-[10px] font-extrabold" style={{ color: rarity(it).color }}>
+              <span className="num absolute right-2 top-2 rounded-full bg-black/40 px-1.5 py-0.5 text-[12px] font-extrabold" style={{ color: rarity(it).color }}>
                 {fmtChance(it.chance)}
               </span>
               <span className="flex size-16 items-center justify-center" style={{ filter: `drop-shadow(0 6px 14px ${rarity(it).color}55)` }}>
                 <Prize it={it} />
               </span>
-              <div className="w-full truncate text-[12.5px] font-bold">{it.kind === 'gift' ? it.name : `${formatTickets(it.value)} билетов`}</div>
-              <div className="flex items-center gap-1.5 text-[11px]">
+              <div className="w-full truncate text-[13px] font-bold">{it.kind === 'gift' ? it.name : `${formatTickets(it.value)} билетов`}</div>
+              <div className="flex items-center gap-1.5 text-[12px]">
                 <span className="font-bold" style={{ color: rarity(it).color }}>
                   {rarity(it).label}
                 </span>
@@ -311,9 +335,11 @@ export function CasePage({ id }: { id: string }) {
       </section>
 
       {c.author && (
-        <p className="text-[12px] leading-relaxed text-muted">
+        <Rules>
+          <p>
           Автор кейса получает {c.author ? '3%' : ''} цены с каждого открытия. Цена пересчитывается по ценам Portals каждые 10 минут.
-        </p>
+          </p>
+        </Rules>
       )}
       {mine && (
         <div className="flex items-center justify-between gap-2">

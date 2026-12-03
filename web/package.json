@@ -9,9 +9,10 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@fontsource-variable/manrope": "^5.3.0",
+    "@fontsource-variable/onest": "^5.3.1",
     "@fontsource-variable/unbounded": "^5.3.0",
     "@lootgifts/shared": "*",
+    "@phosphor-icons/react": "^2.1.10",
     "@tonconnect/ui-react": "^5.0.3",
     "lottie-web": "^5.13.0",
     "react": "^19.0.0",

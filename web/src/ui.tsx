@@ -1,19 +1,13 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import type { Icon as PhIcon } from '@phosphor-icons/react';
 import { createPortal } from 'react-dom';
 import { formatTickets } from '@lootgifts/shared/pricing';
 import { useBack } from './back';
+import { I, IconBadge, InfoIcon, PhTicketIcon, ShieldCheckIcon, StarIcon, type Motion, type Tone } from './icons';
 
-/** Small ticket glyph used next to every ticket amount. */
+/** The currency mark next to every ticket amount: Phosphor's ticket, filled. */
 export function TicketIcon({ className = 'size-4' }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
-      <path
-        d="M3 8a2 2 0 0 0 2-2h14a2 2 0 0 0 2 2v8a2 2 0 0 0-2 2H5a2 2 0 0 0-2-2z"
-        fill="currentColor"
-      />
-      <path d="M15 6.5v11" stroke="var(--color-ink)" strokeWidth="1.4" strokeDasharray="1.6 1.6" />
-    </svg>
-  );
+  return <PhTicketIcon weight="fill" aria-hidden="true" className={`ic ${className}`} />;
 }
 
 export function Tickets({ n, className = '' }: { n: number; className?: string }) {
@@ -79,7 +73,7 @@ export function Pill({ children, tone = 'muted' }: { children: ReactNode; tone?:
     ticket: 'bg-ticket/15 text-ticket',
   };
   return (
-    <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-bold ${tones[tone]}`}>
+    <span className={`t-micro inline-flex items-center gap-1 rounded-full px-2.5 py-1 ${tones[tone]}`}>
       {children}
     </span>
   );
@@ -116,5 +110,125 @@ export function BetChips({
         </button>
       ))}
     </div>
+  );
+}
+
+// --- Blocks (DESIGN.md §7) -----------------------------------------------------
+
+/** A block's header: icon on its accent tile, a short title, an optional line and a right slot. */
+export function BlockHeader({
+  icon,
+  tone = 'ticket',
+  motion,
+  title,
+  sub,
+  right,
+}: {
+  icon: PhIcon;
+  tone?: Tone;
+  motion?: Motion;
+  title: ReactNode;
+  sub?: ReactNode;
+  right?: ReactNode;
+}) {
+  return (
+    <div className="flex items-center gap-3">
+      <IconBadge icon={icon} tone={tone} motion={motion} />
+      <div className="min-w-0 flex-1">
+        <h2 className="t-title truncate font-[inherit]" style={{ fontFamily: 'var(--font-body)' }}>
+          {title}
+        </h2>
+        {sub && <div className="t-label truncate text-muted">{sub}</div>}
+      </div>
+      {right}
+    </div>
+  );
+}
+
+/** A raised block; `glow` tints its corner with an accent. */
+export function Block({ children, glow, className = '' }: { children: ReactNode; glow?: string; className?: string }) {
+  return (
+    <section
+      className={`relative flex flex-col gap-4 overflow-hidden rounded-card border border-line/70 bg-panel p-4 ${className}`}
+      style={glow ? { background: `radial-gradient(120% 120% at 100% 0%, ${glow} 0%, var(--color-panel) 55%)` } : undefined}
+    >
+      {children}
+    </section>
+  );
+}
+
+/** (i) that opens a sheet with the rules: where explanations live instead of inline text. */
+export function InfoButton({ title, children }: { title: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        aria-label={`Как это работает: ${title}`}
+        onClick={() => setOpen(true)}
+        className="flex size-9 shrink-0 items-center justify-center rounded-full text-muted transition-colors active:text-fg"
+      >
+        <I icon={InfoIcon} size={22} motion="tap" />
+      </button>
+      <Sheet open={open} onClose={() => setOpen(false)}>
+        <h3 className="t-display mb-3">{title}</h3>
+        <div className="t-body flex flex-col gap-3 text-fg/80">{children}</div>
+      </Sheet>
+    </>
+  );
+}
+
+/** A number over its label. */
+export function Stat({ value, label, tone }: { value: ReactNode; label: string; tone?: 'ticket' | 'hot' | 'win' }) {
+  const color = tone === 'ticket' ? 'text-ticket' : tone === 'hot' ? 'text-hot' : tone === 'win' ? 'text-win' : 'text-fg';
+  return (
+    <div className="flex flex-col items-center gap-0.5 rounded-2xl bg-black/25 px-2 py-2.5 text-center">
+      <div className={`num flex items-center gap-1 text-[20px] font-extrabold leading-6 ${color}`}>{value}</div>
+      <div className="t-micro text-muted">{label}</div>
+    </div>
+  );
+}
+
+/** The "provably fair" link every solo game has in its corner. */
+export function FairButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="press t-label inline-flex items-center gap-1 font-bold text-win">
+      <I icon={ShieldCheckIcon} size={18} weight="fill" /> Честно
+    </button>
+  );
+}
+
+/** A Telegram Star, inline with text. */
+export function StarMark({ className = 'size-4 text-[#ffd34d]' }: { className?: string }) {
+  return <StarIcon weight="fill" aria-label="звёзд" className={`inline-block ${className}`} />;
+}
+
+/** The quiet "Rules" link at the foot of a screen; the text lives in a sheet. */
+export function Rules({ title = 'Правила', children }: { title?: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="press t-label mx-auto inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 font-bold text-muted active:text-fg"
+      >
+        <I icon={InfoIcon} size={18} /> {title}
+      </button>
+      <Sheet open={open} onClose={() => setOpen(false)}>
+        <h3 className="t-display mb-3">{title}</h3>
+        <div className="t-body flex flex-col gap-3 text-fg/80">{children}</div>
+      </Sheet>
+    </>
+  );
+}
+
+/** The ticket price inside a coloured button: a chip in the button's own text colour. */
+export function Cost({ n }: { n: number }) {
+  return (
+    <span className="num inline-flex items-center gap-1 rounded-full bg-black/15 px-2.5 py-0.5">
+      <TicketIcon className="size-4" />
+      {formatTickets(n)}
+    </span>
   );
 }

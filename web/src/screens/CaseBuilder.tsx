@@ -17,7 +17,7 @@ import { formatTickets } from '@lootgifts/shared/pricing';
 import { api, ApiError } from '../api';
 import { setState } from '../store';
 import { haptic } from '../tg';
-import { Sheet, TicketIcon, Tickets } from '../ui';
+import { Rules, Sheet, TicketIcon, Tickets } from '../ui';
 
 interface Row {
   key: number;
@@ -121,7 +121,7 @@ export function CaseBuilder() {
                 {r.kind === 'gift' ? (
                   <>
                     <div className="truncate text-[13px] font-bold">{r.gift!.name}</div>
-                    <Tickets n={r.gift!.priceTickets} className="text-[12px] text-muted" />
+                    <Tickets n={r.gift!.priceTickets} className="t-label text-muted" />
                   </>
                 ) : (
                   <label className="flex items-center gap-1 text-[13px]">
@@ -146,7 +146,7 @@ export function CaseBuilder() {
                   aria-label="Шанс, %"
                   className="num h-9 w-16 rounded-xl border border-line bg-panel-2 px-2 text-right font-bold text-fg focus:outline-none"
                 />
-                <span className="text-[12px] text-muted">%</span>
+                <span className="t-label text-muted">%</span>
               </label>
               <button
                 type="button"
@@ -188,7 +188,7 @@ export function CaseBuilder() {
           {price ? <Tickets n={price} className="font-display mt-1 text-2xl" /> : <div className="mt-1 text-sm text-muted">Сделайте сумму шансов 100%</div>}
         </div>
         {price > 0 && (
-          <div className="text-right text-[12px] text-muted">
+          <div className="text-right t-label text-muted">
             Вам с открытия
             <Tickets n={authorShare(price)} className="block text-[15px] text-ticket" />
           </div>
@@ -200,14 +200,16 @@ export function CaseBuilder() {
         type="button"
         disabled={busy || !!problem}
         onClick={publish}
-        className="press font-display h-14 rounded-2xl bg-ticket text-[15px] font-bold text-ticket-ink disabled:bg-panel-2 disabled:text-muted"
+        className="press t-body h-14 rounded-2xl bg-ticket font-bold text-ticket-ink disabled:bg-panel-2 disabled:text-muted"
       >
         {busy ? 'Публикуем…' : problem ?? 'Опубликовать кейс'}
       </button>
-      <p className="text-[12px] leading-relaxed text-muted">
+      <Rules>
+        <p>
         Цена считается сама: стоимость призов по текущим ценам Portals с учётом шансов, игрокам возвращается 90%. С каждого
         открытия вашего кейса вам начисляется 3% цены. Можно держать до 5 кейсов.
-      </p>
+        </p>
+      </Rules>
 
       <Sheet open={picker} onClose={() => setPicker(false)}>
         <div className="flex flex-col gap-3">
@@ -244,7 +246,7 @@ export function CaseBuilder() {
             })}
           </ul>
           {!market.length && <p className="text-sm text-muted">Загружаем подарки…</p>}
-          <p className="num text-[12px] text-muted">Цены — на сегодня, {formatTickets(market[0]?.priceTickets ?? 0)}+ билетов.</p>
+          <p className="num t-label text-muted">Цены — на сегодня, {formatTickets(market[0]?.priceTickets ?? 0)}+ билетов.</p>
         </div>
       </Sheet>
     </div>

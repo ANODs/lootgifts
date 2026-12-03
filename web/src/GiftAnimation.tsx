@@ -10,6 +10,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { AnimationItem } from 'lottie-web';
+import { GiftIcon, I } from './icons';
 
 const MAX_PLAYING = 8;
 
@@ -163,8 +164,8 @@ export function GiftAnimation({
         />
       ) : (
         !live && (
-          <div className="absolute inset-0 flex items-center justify-center text-4xl text-muted" aria-hidden="true">
-            🎁
+          <div className="absolute inset-0 flex items-center justify-center text-muted" aria-hidden="true">
+            <I icon={GiftIcon} size="45%" />
           </div>
         )
       )}

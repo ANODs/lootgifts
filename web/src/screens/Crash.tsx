@@ -10,7 +10,7 @@ import { setState, useStore } from '../store';
 import { haptic } from '../tg';
 import { play } from '../sound';
 import { useCountdown, useLive } from '../useLive';
-import { BetChips, Tickets } from '../ui';
+import { BetChips, Cost, Rules, Tickets } from '../ui';
 
 const AUTOS = [null, 150, 200, 300, 1000];
 const BET_MS = 8_000;
@@ -152,7 +152,7 @@ export function Crash() {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-end">
-        <span className="flex items-center gap-1.5 text-[12px] text-muted">
+        <span className="flex items-center gap-1.5 t-label text-muted">
           <span className={`size-2 rounded-full ${online ? 'bg-win' : 'bg-hot'}`} aria-hidden="true" />
           {online ? `Раунд ${state?.round ?? '…'}` : 'Подключаемся…'}
         </span>
@@ -184,7 +184,7 @@ export function Crash() {
         {(state?.history ?? []).map((h) => (
           <span
             key={h.round}
-            className={`num shrink-0 rounded-lg px-2 py-1 text-[11px] font-extrabold ${h.crash >= 200 ? 'bg-win/20 text-win' : 'bg-panel text-muted'}`}
+            className={`num shrink-0 rounded-lg px-2 py-1 t-label font-extrabold ${h.crash >= 200 ? 'bg-win/20 text-win' : 'bg-panel text-muted'}`}
           >
             {fmtX(h.crash)}
           </span>
@@ -239,11 +239,11 @@ export function Crash() {
             type="button"
             disabled={!canBet || busy || status !== 'ready'}
             onClick={place}
-            className="press font-display flex h-14 items-center justify-center gap-2 rounded-2xl bg-hot text-[15px] font-bold text-white disabled:bg-panel-2 disabled:text-muted"
+            className="press t-body flex h-14 items-center justify-center gap-2 rounded-2xl bg-hot font-bold text-white disabled:bg-panel-2 disabled:text-muted"
           >
             {state?.phase === 'betting' ? (
               <>
-                Поставить · <Tickets n={bet} />
+                Поставить <Cost n={bet} />
               </>
             ) : (
               'Ставки на следующий раунд'
@@ -270,10 +270,15 @@ export function Crash() {
         </ul>
       )}
 
-      <p className="text-[12px] leading-relaxed text-muted">
+      <Rules>
+
+        <p>
         Точка падения раунда задана заранее: её хэш <span className="num font-mono">{state?.hash.slice(0, 12)}…</span>{' '}
         виден до ставок, сид раскрывается после. Отдача 96% при любой цели вывода.
-      </p>
+
+        </p>
+
+      </Rules>
     </div>
   );
 }

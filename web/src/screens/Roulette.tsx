@@ -9,6 +9,7 @@ import { credit } from '../Topup';
 import { setState, useStore } from '../store';
 import { haptic } from '../tg';
 import { play } from '../sound';
+import { Rules } from '../ui';
 import { useCountdown, useLive } from '../useLive';
 
 const CHIPS = [10, 50, 100, 500];
@@ -145,7 +146,7 @@ export function Roulette() {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-end">
-        <span className="flex items-center gap-1.5 text-[12px] text-muted">
+        <span className="flex items-center gap-1.5 t-label text-muted">
           <span className={`size-2 rounded-full ${online ? 'bg-win' : 'bg-hot'}`} aria-hidden="true" />
           {online ? `Раунд ${state?.round ?? '…'}` : 'Подключаемся…'}
         </span>
@@ -178,7 +179,7 @@ export function Roulette() {
             <span
               key={h.round}
               title={`Раунд ${h.round}`}
-              className="num flex size-6 shrink-0 items-center justify-center rounded-md text-[10px] font-extrabold text-white"
+              className="num flex size-6 shrink-0 items-center justify-center rounded-md text-[12px] font-extrabold text-white"
               style={{ background: FILL[slotColor(h.slot)] }}
             >
               {h.slot}
@@ -224,18 +225,18 @@ export function Roulette() {
                 <span className="text-[13px] font-extrabold">{LABEL[c]}</span>
                 <span className="num text-[12px] font-bold opacity-80">×{LIVE_PAYS[c]}</span>
               </button>
-              <div className="num flex items-center justify-between px-1 text-[11px] text-muted">
+              <div className="num flex items-center justify-between px-1 t-label text-muted">
                 <span>{list.length} игр.</span>
                 <span className="font-bold text-fg">{formatTickets(total)}</span>
               </div>
               {mine > 0 && (
-                <div className="num rounded-lg bg-ticket/15 px-2 py-1 text-center text-[11px] font-bold text-ticket">
+                <div className="num rounded-lg bg-ticket/15 px-2 py-1 text-center text-[12px] font-bold text-ticket">
                   Ваша: {formatTickets(mine)}
                 </div>
               )}
               <ul className="flex flex-col gap-1">
                 {list.slice(0, 6).map((b) => (
-                  <li key={`${b.uid}`} className="flex min-w-0 items-center justify-between gap-1 rounded-lg bg-panel px-2 py-1 text-[11px]">
+                  <li key={`${b.uid}`} className="flex min-w-0 items-center justify-between gap-1 rounded-lg bg-panel px-2 py-1 text-[12px]">
                     <span className="truncate">{b.uid === me?.id ? 'Вы' : b.name}</span>
                     <span className="num shrink-0 font-bold">{formatTickets(b.amount)}</span>
                   </li>
@@ -247,12 +248,14 @@ export function Roulette() {
       </div>
 
       {myStake > 0 && !spinning && (
-        <p className="num text-center text-[12px] text-muted">В этом раунде вы поставили {formatTickets(myStake)}</p>
+        <p className="num text-center t-label text-muted">В этом раунде вы поставили {formatTickets(myStake)}</p>
       )}
-      <p className="text-[12px] leading-relaxed text-muted">
+      <Rules>
+        <p>
         Один общий раунд для всех за столом. Хэш раунда <span className="num font-mono">{state?.hash.slice(0, 12)}…</span>{' '}
         публикуется до ставок, сид раскрывается после — его видно в «Честности».
-      </p>
+        </p>
+      </Rules>
     </div>
   );
 }

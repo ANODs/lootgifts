@@ -17,7 +17,23 @@ import { api, ApiError } from '../api';
 import { credit } from '../Topup';
 import { useStore } from '../store';
 import { haptic, tg } from '../tg';
-import { TicketIcon } from '../ui';
+import {
+  CalendarCheckIcon,
+  CaretRightIcon,
+  CheckCircleIcon,
+  CheckIcon,
+  CircleNotchIcon,
+  ClockCountdownIcon,
+  CopyIcon,
+  CrownIcon,
+  HandCoinsIcon,
+  I,
+  IconBadge,
+  LockSimpleIcon,
+  ShareFatIcon,
+  UsersThreeIcon,
+} from '../icons';
+import { Block, BlockHeader, InfoButton, Stat, TicketIcon } from '../ui';
 
 const WEEK = DAILY_REWARDS.reduce((a, b) => a + b, 0);
 const pct = (bps: number) => `${bps / 100}%`;
@@ -94,27 +110,31 @@ function Streak({ daily, onClaimed, reload }: { daily: DailyStatus; onClaimed: (
   }
 
   return (
-    <section
-      className="relative flex flex-col gap-4 overflow-hidden rounded-card border border-ticket/25 p-4"
-      style={{ background: 'radial-gradient(120% 140% at 100% 0%, #4a3307 0%, #1c1727 58%)' }}
-    >
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <div className="eyebrow !text-ticket/80">Ежедневный бонус</div>
-          <h2 className="mt-1 text-lg font-bold">
-            {streak > 0 ? (
-              <>
-                Серия: <span className="num">{streak}</span> {plural(streak, 'день', 'дня', 'дней')}
-              </>
-            ) : (
-              'Начните серию'
-            )}
-          </h2>
-        </div>
-        <span className="num rounded-full bg-black/30 px-2.5 py-1 text-[11px] font-bold text-fg/70">
-          {formatTickets(WEEK)} за неделю
-        </span>
-      </div>
+    <Block glow="#4a3307">
+      <BlockHeader
+        icon={CalendarCheckIcon}
+        tone="ticket"
+        motion={!daily.claimedToday && !locked ? 'wiggle' : undefined}
+        title="Бонус дня"
+        sub={
+          streak > 0 ? (
+            <>
+              Серия <span className="num">{streak}</span> {plural(streak, 'день', 'дня', 'дней')}
+            </>
+          ) : (
+            'Начните серию'
+          )
+        }
+        right={
+          <InfoButton title="Бонус дня">
+            <p>
+              Посмотрите хотя бы один ролик и заберите бонус. Каждый день подряд — больше: {DAILY_REWARDS.join(', ')}, всего{' '}
+              {formatTickets(WEEK)} за неделю.
+            </p>
+            <p>Пропустили день — серия начинается заново. День считается по UTC.</p>
+          </InfoButton>
+        }
+      />
 
       <ol className="grid grid-cols-7 gap-1.5">
         {DAILY_REWARDS.map((r, i) => {
@@ -136,11 +156,9 @@ function Streak({ daily, onClaimed, reload }: { daily: DailyStatus; onClaimed: (
               }`}
               aria-label={`День ${i + 1}: ${r} билетов${isDone ? ', получено' : ''}`}
             >
-              <span className={`num text-[10px] font-extrabold ${isNow ? 'text-ticket-ink/70' : 'opacity-60'}`}>{i + 1}</span>
+              <span className={`num text-[12px] font-extrabold ${isNow ? 'text-ticket-ink/70' : 'opacity-60'}`}>{i + 1}</span>
               {isDone ? (
-                <svg viewBox="0 0 20 20" className="size-5" aria-hidden="true">
-                  <path d="M4.5 10.5l3.5 3.5 7.5-8" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
+                <I icon={CheckIcon} size={20} weight="bold" />
               ) : (
                 <TicketIcon className={big ? 'size-6' : 'size-5'} />
               )}
@@ -154,24 +172,22 @@ function Streak({ daily, onClaimed, reload }: { daily: DailyStatus; onClaimed: (
         type="button"
         onClick={claim}
         disabled={busy || daily.claimedToday}
-        className={`press font-display relative flex h-13 items-center justify-center gap-2 rounded-2xl text-[15px] font-bold disabled:bg-panel-2 disabled:text-muted disabled:shadow-none ${
+        className={`press t-body relative flex h-13 items-center justify-center gap-2 rounded-2xl font-bold disabled:bg-panel-2 disabled:text-muted disabled:shadow-none ${
           locked ? 'border border-dashed border-ticket/60 bg-black/30 text-ticket' : 'bg-ticket text-ticket-ink shadow-[0_8px_22px_-10px_#ffc547]'
         }`}
       >
         {locked ? (
           <>
-            <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
-              <rect x="5" y="11" width="14" height="9" rx="2" />
-              <path d="M8 11V8a4 4 0 0 1 8 0v3" />
-            </svg>
-            Посмотрите 1 ролик — и +{daily.next} ваши
+            <I icon={LockSimpleIcon} size={18} />
+            Сначала 1 ролик
           </>
         ) : daily.claimedToday ? (
           <>
-            Следующий через <span className="num">{clock(left)}</span>
+            <I icon={ClockCountdownIcon} size={18} />
+            <span className="num">{clock(left)}</span>
           </>
         ) : busy ? (
-          'Начисляем…'
+          <I icon={CircleNotchIcon} size={20} weight="bold" motion="spin" />
         ) : (
           <>
             Забрать
@@ -186,17 +202,12 @@ function Streak({ daily, onClaimed, reload }: { daily: DailyStatus; onClaimed: (
           </span>
         )}
       </button>
-      <p className="-mt-1 text-[12px] leading-relaxed text-fg/55">
-        {daily.claimedToday
-          ? `Завтра — +${daily.next}. Пропустите день — серия начнётся заново.`
-          : `Заходите каждый день и смотрите хотя бы один ролик: награда растёт до ${DAILY_REWARDS[DAILY_REWARDS.length - 1]} на седьмой день. Пропуск — серия с начала.`}
-      </p>
       {note && (
-        <p className="text-[13px] text-fg" role="status">
+        <p className="t-label text-fg" role="status">
           {note}
         </p>
       )}
-    </section>
+    </Block>
   );
 }
 
@@ -227,8 +238,8 @@ function TierLadder({ active, bps }: { active: number; bps: number }) {
                 on ? 'border-hot bg-hot/15' : reached ? 'border-hot/30 bg-hot/5' : 'border-line bg-black/20'
               }`}
             >
-              <div className={`num font-display text-[17px] font-extrabold ${on ? 'text-hot' : reached ? 'text-fg' : 'text-muted'}`}>{pct(t.bps)}</div>
-              <div className="num text-[10px] font-bold text-fg/50">{t.min === 0 ? 'старт' : `от ${t.min}`}</div>
+              <div className={`num text-[18px] font-extrabold leading-6 ${on ? 'text-hot' : reached ? 'text-fg' : 'text-muted'}`}>{pct(t.bps)}</div>
+              <div className="num t-micro text-muted">{t.min === 0 ? 'старт' : `${t.min}+`}</div>
               <div className="absolute inset-x-0 bottom-0 h-[3px] bg-line/60">
                 <div className="h-full bg-hot transition-[width] duration-700" style={{ width: `${fill * 100}%` }} />
               </div>
@@ -246,7 +257,7 @@ function Friends({ st: r, onChange }: { st: RefStatus; onChange: () => void }) {
   const [note, setNote] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
 
-  const shareText = `Смотри рекламу, играй и забирай настоящие подарки Telegram. По моей ссылке — +${REF_FRIEND_BONUS} билетов в подарок 🎁`;
+  const shareText = `Смотри рекламу, играй и забирай настоящие подарки Telegram. По моей ссылке — +${REF_FRIEND_BONUS} билетов в подарок.`;
 
   function share() {
     const url = `https://t.me/share/url?url=${encodeURIComponent(r.link)}&text=${encodeURIComponent(shareText)}`;
@@ -286,42 +297,41 @@ function Friends({ st: r, onChange }: { st: RefStatus; onChange: () => void }) {
   const friends = showAll ? r.friends : r.friends.slice(0, 5);
 
   return (
-    <section
-      className="relative flex flex-col gap-4 overflow-hidden rounded-card border border-hot/25 p-4"
-      style={{ background: 'radial-gradient(120% 140% at 100% 0%, #4a1630 0%, #1c1727 58%)' }}
-    >
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <div className="eyebrow !text-hot/80">Друзья</div>
-          <h2 className="mt-1 text-lg font-bold">
-            <span className="num text-hot">{pct(r.bps)}</span> с каждого их ролика
-          </h2>
-        </div>
-        <span className="num rounded-full bg-black/30 px-2.5 py-1 text-[11px] font-bold text-fg/70">навсегда</span>
-      </div>
-
-      {/* How it works, in three beats. */}
-      <ol className="grid grid-cols-3 gap-1.5 text-center">
-        {[
-          ['Друг заходит', 'по вашей ссылке'],
-          [`+${REF_INVITER_BONUS} и +${REF_FRIEND_BONUS}`, `вам и другу после ${REF_ACTIVATE_ADS} роликов`],
-          [`${pct(r.bps)} вам`, 'с его роликов и заданий'],
-        ].map(([a, b], i) => (
-          <li key={i} className="flex flex-col items-center gap-1 rounded-xl bg-black/25 px-1.5 py-2.5">
-            <span className="num flex size-5 items-center justify-center rounded-full bg-hot text-[11px] font-extrabold text-white">{i + 1}</span>
-            <span className="text-[12px] font-bold leading-tight">{a}</span>
-            <span className="text-[10.5px] leading-tight text-fg/50">{b}</span>
-          </li>
-        ))}
-      </ol>
+    <Block glow="#4a1630">
+      <BlockHeader
+        icon={UsersThreeIcon}
+        tone="hot"
+        title="Друзья"
+        sub={
+          <>
+            <span className="num font-bold text-hot">{pct(r.bps)}</span> с их роликов, навсегда
+          </>
+        }
+        right={
+          <InfoButton title="Друзья">
+            <p>
+              <b>1.</b> Друг заходит по вашей ссылке.
+            </p>
+            <p>
+              <b>2.</b> Посмотрел {REF_ACTIVATE_ADS} роликов — вам +{REF_INVITER_BONUS}, ему +{REF_FRIEND_BONUS}.
+            </p>
+            <p>
+              <b>3.</b> Дальше вам {pct(r.bps)} от билетов, которые он получает за рекламу и задания. Его билеты не уменьшаются.
+            </p>
+            <p className="text-muted">Доля растёт с числом активных друзей: {REF_TIERS.map((t) => `${t.min}+ — ${pct(t.bps)}`).join(', ')}.</p>
+          </InfoButton>
+        }
+      />
 
       <div className="flex gap-2">
         <button
           type="button"
           onClick={share}
-          className="press font-display flex h-13 flex-1 items-center justify-center gap-2 rounded-2xl bg-hot text-[15px] font-bold text-white shadow-[0_8px_22px_-10px_#ff5c7a]"
+          className="press t-body flex h-13 flex-1 items-center justify-center gap-2 rounded-2xl bg-hot font-bold text-white shadow-[0_10px_24px_-12px_#ff5c7a]"
         >
-          Пригласить друга
+          <I icon={ShareFatIcon} size={20} weight="fill" />
+          Пригласить
+          <span className="num rounded-full bg-black/20 px-2 py-0.5">+{REF_INVITER_BONUS}</span>
         </button>
         <button
           type="button"
@@ -330,86 +340,79 @@ function Friends({ st: r, onChange }: { st: RefStatus; onChange: () => void }) {
           className="press flex h-13 w-14 items-center justify-center rounded-2xl border border-line bg-black/30 text-fg"
         >
           {copied ? (
-            <svg viewBox="0 0 20 20" className="size-5 text-win" aria-hidden="true">
-              <path d="M4.5 10.5l3.5 3.5 7.5-8" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
+            <I key="ok" icon={CheckIcon} size={22} weight="bold" motion="pop" className="text-win" />
           ) : (
-            <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-              <rect x="8" y="8" width="12" height="12" rx="2.5" />
-              <path d="M16 8V6.5A2.5 2.5 0 0 0 13.5 4h-7A2.5 2.5 0 0 0 4 6.5v7A2.5 2.5 0 0 0 6.5 16H8" />
-            </svg>
+            <I key="copy" icon={CopyIcon} size={22} motion="tap" />
           )}
         </button>
       </div>
 
-      <div className="grid grid-cols-3 gap-1.5">
-        {(
-          [
-            ['Пришли', r.invited],
-            ['Активные', r.active],
-            ['Принесли', r.earned],
-          ] as const
-        ).map(([k, v], i) => (
-          <div key={k} className="rounded-xl bg-black/25 px-2 py-2 text-center">
-            <div className="num font-display flex items-center justify-center gap-1 text-[18px] font-extrabold">
-              {i === 2 && <TicketIcon className="size-4 text-ticket" />}
-              {formatTickets(v)}
-            </div>
-            <div className="text-[10.5px] font-bold uppercase tracking-wide text-fg/45">{k}</div>
-          </div>
-        ))}
+      <div className="grid grid-cols-3 gap-2">
+        <Stat value={formatTickets(r.invited)} label="Пришли" />
+        <Stat value={formatTickets(r.active)} label="Активные" tone="hot" />
+        <Stat
+          value={
+            <>
+              <TicketIcon className="size-4" />
+              {formatTickets(r.earned)}
+            </>
+          }
+          label="Принесли"
+          tone="ticket"
+        />
       </div>
 
       <div className="flex flex-col gap-2">
-        <div className="flex items-baseline justify-between gap-2">
-          <span className="eyebrow">Ваша доля растёт</span>
-          <span className="text-[12px] font-bold text-fg/65">
-            {r.next ? (
-              <>
-                ещё <span className="num text-hot">{toNext}</span> {plural(toNext, 'активный', 'активных', 'активных')} — {pct(r.next.bps)}
-              </>
-            ) : (
-              'максимальная доля'
-            )}
-          </span>
+        <div className="t-label flex items-center justify-between gap-2 text-muted">
+          <span>Ваша доля</span>
+          {r.next ? (
+            <span className="inline-flex items-center gap-1">
+              ещё <span className="num font-bold text-fg">{toNext}</span>
+              <I icon={CaretRightIcon} size={14} weight="bold" />
+              <span className="num font-bold text-hot">{pct(r.next.bps)}</span>
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1 text-hot">
+              <I icon={CrownIcon} size={16} weight="fill" /> максимум
+            </span>
+          )}
         </div>
         <TierLadder active={r.active} bps={r.bps} />
       </div>
 
       <div className="flex items-center gap-3 rounded-2xl border border-ticket/25 bg-black/30 p-3">
+        <IconBadge icon={HandCoinsIcon} tone="ticket" motion={r.pending >= 1 ? 'wiggle' : undefined} />
         <div className="min-w-0 flex-1">
-          <div className="eyebrow">Накопилось</div>
-          <div className="num font-display mt-0.5 flex items-center gap-1.5 text-[22px] font-extrabold text-ticket">
-            <TicketIcon className="size-5" />
-            {formatTickets(r.pending)}
-          </div>
+          <div className="t-micro text-muted">Накопилось</div>
+          <div className="num flex items-center gap-1.5 text-[22px] font-extrabold leading-7 text-ticket">{formatTickets(r.pending)}</div>
         </div>
         <button
           type="button"
           onClick={claim}
           disabled={busy || r.pending < 1}
-          className="press rounded-xl bg-ticket px-4 py-2.5 text-[14px] font-bold text-ticket-ink disabled:bg-panel-2 disabled:text-muted"
+          className="press t-label rounded-xl bg-ticket px-4 py-2.5 font-bold text-ticket-ink disabled:bg-panel-2 disabled:text-muted"
         >
-          {busy ? '…' : 'Забрать'}
+          {busy ? <I icon={CircleNotchIcon} size={18} weight="bold" motion="spin" /> : 'Забрать'}
         </button>
       </div>
 
       {r.friends.length > 0 && (
         <div className="flex flex-col gap-1.5">
-          <div className="eyebrow">Ваши друзья</div>
           {friends.map((f, i) => (
             <div key={i} className="flex items-center gap-3 rounded-xl bg-black/20 px-3 py-2">
               <span
-                className={`flex size-8 shrink-0 items-center justify-center rounded-full text-[13px] font-extrabold ${
+                className={`flex size-8 shrink-0 items-center justify-center rounded-full text-[14px] font-extrabold ${
                   f.active ? 'bg-hot/20 text-hot' : 'bg-panel-2 text-muted'
                 }`}
               >
                 {f.name.slice(0, 1).toUpperCase()}
               </span>
               <div className="min-w-0 flex-1">
-                <div className="truncate text-[13.5px] font-bold">{f.name}</div>
+                <div className="t-label truncate font-bold text-fg">{f.name}</div>
                 {f.active ? (
-                  <div className="text-[11px] text-win">активен</div>
+                  <div className="t-micro inline-flex items-center gap-1 text-win">
+                    <I icon={CheckCircleIcon} size={14} weight="fill" /> активен
+                  </div>
                 ) : (
                   <div className="flex items-center gap-2">
                     <div className="flex flex-1 gap-0.5" aria-hidden="true">
@@ -417,35 +420,31 @@ function Friends({ st: r, onChange }: { st: RefStatus; onChange: () => void }) {
                         <span key={j} className={`h-1 flex-1 rounded-full ${j < f.ads ? 'bg-hot' : 'bg-line'}`} />
                       ))}
                     </div>
-                    <span className="num shrink-0 text-[11px] text-fg/50">
-                      {Math.min(f.ads, REF_ACTIVATE_ADS)}/{REF_ACTIVATE_ADS} роликов
+                    <span className="num t-micro shrink-0 text-muted">
+                      {Math.min(f.ads, REF_ACTIVATE_ADS)}/{REF_ACTIVATE_ADS}
                     </span>
                   </div>
                 )}
               </div>
-              <span className="num inline-flex shrink-0 items-center gap-1 text-[13px] font-bold text-ticket">
+              <span className="num inline-flex shrink-0 items-center gap-1 text-[14px] font-bold text-ticket">
                 +{formatTickets(f.earned)} <TicketIcon className="size-3.5" />
               </span>
             </div>
           ))}
           {r.friends.length > 5 && !showAll && (
-            <button type="button" onClick={() => setShowAll(true)} className="py-1 text-[12.5px] font-bold text-fg/60">
+            <button type="button" onClick={() => setShowAll(true)} className="t-label py-1 font-bold text-muted">
               Показать всех
             </button>
           )}
         </div>
       )}
 
-      <p className="text-[11.5px] leading-relaxed text-fg/45">
-        Друг становится активным после {REF_ACTIVATE_ADS} просмотренных роликов. Доля начисляется с билетов за его рекламу и задания —
-        его собственные билеты не уменьшаются. Доля растёт с числом активных друзей: {REF_TIERS.map((t) => `${t.min}+ — ${pct(t.bps)}`).join(', ')}.
-      </p>
       {note && (
-        <p className="break-all text-[13px] text-fg" role="status">
+        <p className="t-label break-all text-fg" role="status">
           {note}
         </p>
       )}
-    </section>
+    </Block>
   );
 }
 

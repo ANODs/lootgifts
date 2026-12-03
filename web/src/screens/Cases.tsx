@@ -2,14 +2,15 @@
 // gifts spilling over the corner, a live strip of what people just dropped,
 // and a way to build your own.
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import type { CaseCard, CaseDrop, CaseItemView, CasesResponse } from '@lootgifts/shared/api';
 import { fmtChance } from '@lootgifts/shared/cases';
 import { formatTickets } from '@lootgifts/shared/pricing';
 import { api } from '../api';
-import { rarity, themeOf, topPrize } from '../caseStyle';
+import { caseTitleClass, rarity, themeOf, topPrize } from '../caseStyle';
 import { setState, useStore } from '../store';
-import { Screen, TicketIcon } from '../ui';
+import { CaretRightIcon, I, PlusIcon, TrendUpIcon, UserIcon } from '../icons';
+import { InfoButton, Screen, TicketIcon } from '../ui';
 
 /** A prize picture: the gift, or a ticket for ticket prizes. */
 export function PrizeImage({ it, className = 'size-12' }: { it: CaseItemView; className?: string }) {
@@ -102,12 +103,16 @@ function CaseBanner({ c, compact = false }: { c: CaseCard; compact?: boolean }) 
     >
       <GiftSpill c={c} height={h} />
       <Corners color={`${theme.accent}80`} />
-      <div className="relative z-[1] flex h-full max-w-[60%] flex-col justify-between p-4">
+      <div className="relative z-[1] flex h-full w-[56%] flex-col justify-between p-4">
         <div className="min-w-0">
-          <div className="font-mono text-[10px] font-bold uppercase tracking-[0.14em]" style={{ color: theme.accent }}>
-            {c.author ? `Кейс · ${c.author.name}` : 'Кейс Loot Gifts'}
+          {c.author && (
+            <div className="t-micro inline-flex max-w-full items-center gap-1 truncate" style={{ color: theme.accent }}>
+              <I icon={UserIcon} size={14} weight="fill" /> {c.author.name}
+            </div>
+          )}
+          <div className={`font-display mt-1 line-clamp-2 break-words font-bold [text-shadow:0_2px_12px_#0009] ${caseTitleClass(c.name, compact)}`}>
+            {c.name}
           </div>
-          <div className={`font-display mt-1 truncate font-bold leading-tight ${compact ? 'text-[18px]' : 'text-[22px]'}`}>{c.name}</div>
           {!compact && (
             <div className="mt-2 flex -space-x-1.5">
               {tiny.map((it, i) => (
@@ -129,10 +134,10 @@ function CaseBanner({ c, compact = false }: { c: CaseCard; compact?: boolean }) 
               {formatTickets(c.price)}
             </span>
           ) : (
-            <span className="whitespace-nowrap rounded-full bg-black/40 px-3 py-1.5 text-[12px] font-bold text-muted">Нет в наличии</span>
+            <span className="t-micro whitespace-nowrap rounded-full bg-black/40 px-3 py-1.5 text-muted">Нет в наличии</span>
           )}
-          <span className="num truncate text-[11px] font-bold text-fg/60">
-            до {formatTickets(top.value)} · {fmtChance(top.chance)}
+          <span className="num t-micro inline-flex items-center gap-0.5 whitespace-nowrap text-fg/60" title={`Главный приз, шанс ${fmtChance(top.chance)}`}>
+            <I icon={TrendUpIcon} size={14} /> {formatTickets(top.value)}
           </span>
         </div>
       </div>
@@ -169,7 +174,7 @@ function LiveDrops({ drops }: { drops: CaseDrop[] }) {
               </span>
               <span className="min-w-0">
                 <span className="block truncate text-[12px] font-bold">{d.item.kind === 'gift' ? d.item.name : `${formatTickets(d.item.value)} билетов`}</span>
-                <span className="block truncate text-[10.5px] text-fg/55">
+                <span className="block truncate text-[12px] text-fg/55">
                   {d.player} · {ago(d.ts)}
                 </span>
               </span>
@@ -181,11 +186,14 @@ function LiveDrops({ drops }: { drops: CaseDrop[] }) {
   );
 }
 
-function Section({ title, cases, compact, empty }: { title: string; cases: CaseCard[]; compact?: boolean; empty?: string }) {
+function Section({ title, cases, compact, empty, info }: { title: string; cases: CaseCard[]; compact?: boolean; empty?: string; info?: ReactNode }) {
   if (!cases.length && !empty) return null;
   return (
     <section className="flex flex-col gap-3">
-      <div className="eyebrow px-1">{title}</div>
+      <div className="flex items-center justify-between px-1">
+        <span className="eyebrow">{title}</span>
+        {info && <InfoButton title="Как считается цена">{info}</InfoButton>}
+      </div>
       {cases.length ? (
         cases.map((c) => <CaseBanner key={c.id} c={c} compact={compact} />)
       ) : (
@@ -229,28 +237,35 @@ export function Cases() {
       )}
       {data && (
         <>
-          <Section title="Кейсы Loot Gifts" cases={data.ours} />
+          <Section
+            title="Кейсы Loot Gifts"
+            cases={data.ours}
+            info={
+              <>
+                <p>Цена кейса — стоимость призов по текущим ценам Portals с учётом шансов.</p>
+                <p>Подарки дорожают — кейс дорожает, и наоборот. Рядом с ценой — главный приз.</p>
+              </>
+            }
+          />
           <button
             type="button"
             onClick={() => setState({ builder: true })}
             disabled={status !== 'ready'}
             className="press shine relative flex items-center gap-3 overflow-hidden rounded-[22px] border border-dashed border-ticket/60 bg-[radial-gradient(120%_160%_at_0%_0%,#4a3307,#1c1727_65%)] p-4 text-left disabled:opacity-50"
           >
-            <span className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-ticket text-[26px] font-extrabold text-ticket-ink shadow-[0_6px_18px_-6px_#ffc547]">
-              +
+            <span className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-ticket text-ticket-ink shadow-[0_6px_18px_-6px_#ffc547]">
+              <I icon={PlusIcon} size={26} weight="bold" />
             </span>
-            <span>
-              <span className="font-display block text-[16px] font-bold">Собрать свой кейс</span>
-              <span className="block text-[12.5px] text-fg/65">Подарки с Portals и билеты. С каждого открытия — 3% вам.</span>
+            <span className="min-w-0 flex-1">
+              <span className="t-title block">Свой кейс</span>
+              <span className="t-label block text-fg/65">3% вам с каждого открытия</span>
             </span>
+            <I icon={CaretRightIcon} size={20} className="text-fg/50" />
           </button>
           <Section title="Популярные у игроков" cases={data.popular} compact empty="Пока никто не собрал кейс — станьте первым." />
           <Section title="Мои кейсы" cases={data.mine} compact />
         </>
       )}
-      <p className="text-[12px] leading-relaxed text-muted">
-        Цена кейса — стоимость призов по текущим ценам Portals с учётом шансов. Подарки дорожают — кейс дорожает, и наоборот.
-      </p>
     </Screen>
   );
 }

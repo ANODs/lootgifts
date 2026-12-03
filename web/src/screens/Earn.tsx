@@ -4,7 +4,8 @@ import { loadSdk, showRewarded } from '../ads';
 import { credit } from '../Topup';
 import { getState, setState, useStore } from '../store';
 import { haptic, tg } from '../tg';
-import { Pill, Screen, TicketIcon } from '../ui';
+import { CheckIcon, CircleNotchIcon, ClockCountdownIcon, I, ListChecksIcon, MonitorPlayIcon, PlayIcon } from '../icons';
+import { Block, BlockHeader, Pill, Screen, TicketIcon } from '../ui';
 import { Rewards } from './Rewards';
 
 type AdPhase = 'idle' | 'starting' | 'watching' | 'crediting';
@@ -92,22 +93,24 @@ function PartnerTasks() {
   if (!blockId || !tg) return null;
 
   return (
-    <section className="flex flex-col gap-3 rounded-card border border-line bg-panel p-4">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <div className="eyebrow">Задания партнёров</div>
-          <h2 className="mt-1 text-lg font-bold">Задание — {perTask} билетов</h2>
-        </div>
-        <Pill tone={capped ? 'hot' : 'muted'}>
-          <span className="num">
-            {Math.min(today, cap)} / {cap}
-          </span>
-        </Pill>
-      </div>
+    <Block>
+      <BlockHeader
+        icon={ListChecksIcon}
+        tone="gram"
+        title="Задания"
+        sub={<span className="num">+{perTask} за каждое</span>}
+        right={
+          <Pill tone={capped ? 'hot' : 'muted'}>
+            <span className="num">
+              {Math.min(today, cap)}/{cap}
+            </span>
+          </Pill>
+        }
+      />
       {capped ? (
-        <p className="text-[13px] text-muted">На сегодня задания закончились. Возвращайтесь завтра.</p>
+        <p className="t-label text-muted">На сегодня всё. Завтра будут новые.</p>
       ) : empty ? (
-        <p className="text-[13px] text-muted">Новых заданий пока нет — загляните чуть позже.</p>
+        <p className="t-label text-muted">Новых заданий пока нет.</p>
       ) : !ready || status !== 'ready' ? (
         <div className="h-[66px] animate-pulse rounded-2xl bg-panel-2" />
       ) : (
@@ -115,24 +118,23 @@ function PartnerTasks() {
           <span slot="reward" className="num mt-1 inline-flex items-center gap-1 text-[13px] font-bold text-ticket">
             +{perTask} <TicketIcon className="size-4" />
           </span>
-          <div slot="button" className="ml-2 rounded-xl bg-hot px-3 py-2 text-center text-[13px] font-bold text-white">
+          <div slot="button" className="t-label ml-2 rounded-xl bg-hot px-3.5 py-2 text-center font-bold text-white">
             Начать
           </div>
-          <div slot="claim" className="ml-2 rounded-xl bg-ticket px-3 py-2 text-center text-[13px] font-bold text-ticket-ink">
+          <div slot="claim" className="t-label ml-2 rounded-xl bg-ticket px-3.5 py-2 text-center font-bold text-ticket-ink">
             Забрать
           </div>
-          <div slot="done" className="ml-2 rounded-xl bg-win/20 px-3 py-2 text-center text-[13px] font-bold text-win">
-            Готово
+          <div slot="done" className="t-label ml-2 inline-flex items-center gap-1 rounded-xl bg-win/15 px-3.5 py-2 font-bold text-win">
+            <I icon={CheckIcon} size={16} weight="bold" motion="draw" /> Готово
           </div>
         </adsgram-task>
       )}
-      <p className="text-[12px] text-muted">Подпишитесь на канал или откройте мини-апп партнёра, вернитесь и нажмите «Забрать».</p>
       {note && (
-        <p className="text-[13px] text-fg" role="status">
+        <p className="t-label text-fg" role="status">
           {note}
         </p>
       )}
-    </section>
+    </Block>
   );
 }
 
@@ -165,10 +167,10 @@ export function Earn() {
       if (!start.ok) {
         if (start.reason === 'cooldown') {
           setCooldown(start.retryAfterSec ?? 10);
-          setNote('Следующая реклама будет доступна чуть позже.');
+          setNote(null);
         } else if (start.reason === 'cap') {
           setState({ adsToday: start.viewsToday });
-          setNote('На сегодня реклама закончилась. Возвращайтесь завтра.');
+          setNote('На сегодня всё. Завтра — новые ролики.');
         }
         return;
       }
@@ -176,7 +178,7 @@ export function Earn() {
       const before = getState().balance;
       const done = await showRewarded(blockId);
       if (!done) {
-        setNote('Досмотрите рекламу до конца, чтобы получить билеты.');
+        setNote('Досмотрите до конца — тогда билеты ваши.');
         return;
       }
       setPhase('crediting');
@@ -198,7 +200,7 @@ export function Earn() {
         }));
         setCooldown(20);
       } else {
-        setNote('AdsGram ещё не подтвердил просмотр. Билеты придут, как только подтвердит — обычно в течение пары минут.');
+        setNote('Ждём подтверждения от AdsGram — билеты придут сами.');
       }
     } catch (e) {
       haptic.error();
@@ -219,7 +221,7 @@ export function Earn() {
             ? `Через ${cooldown} с`
             : capped
               ? 'Лимит на сегодня'
-              : `Смотреть рекламу`;
+              : 'Смотреть';
 
   const adsReady = Boolean(blockId);
 
@@ -237,45 +239,47 @@ export function Earn() {
         </div>
       )}
 
-      <section className="flex flex-col gap-3 rounded-card border border-line bg-panel p-4">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <div className="eyebrow">Реклама</div>
-            <h2 className="mt-1 text-lg font-bold">Ролик — {perAd} билетов</h2>
-          </div>
-          <Pill tone={capped ? 'hot' : 'muted'}>
-            <span className="num">
-              {Math.min(adsToday, cap)} / {cap}
-            </span>
-          </Pill>
-        </div>
-        <div className="flex gap-1" aria-hidden="true">
+      <Block glow="#4a1630">
+        <BlockHeader
+          icon={MonitorPlayIcon}
+          tone="hot"
+          motion={!busy && !capped && cooldown <= 0 && adsReady ? 'bob' : undefined}
+          title="Реклама"
+          sub={<span className="num">+{perAd} за ролик</span>}
+          right={
+            <Pill tone={capped ? 'hot' : 'muted'}>
+              <span className="num">
+                {Math.min(adsToday, cap)}/{cap}
+              </span>
+            </Pill>
+          }
+        />
+        <div className="flex gap-[3px]" aria-hidden="true">
           {Array.from({ length: Math.min(cap, 30) }, (_, i) => (
-            <div key={i} className={`h-1.5 flex-1 rounded-full ${i < adsToday ? 'bg-ticket' : 'bg-line'}`} />
+            <div key={i} className={`h-1.5 flex-1 rounded-full transition-colors ${i < adsToday ? 'bg-hot' : 'bg-line'}`} />
           ))}
         </div>
         <button
           type="button"
           onClick={watch}
           disabled={!tg || !adsReady || busy || capped || cooldown > 0 || status !== 'ready'}
-          className="press font-display flex h-14 items-center justify-center gap-2 rounded-2xl bg-hot text-[15px] font-bold text-white disabled:bg-panel-2 disabled:text-muted"
+          className="press t-body flex h-14 items-center justify-center gap-2 rounded-2xl bg-hot font-bold text-white shadow-[0_10px_24px_-12px_#ff5c7a] disabled:bg-panel-2 disabled:text-muted disabled:shadow-none"
         >
+          {busy ? <I icon={CircleNotchIcon} size={20} weight="bold" motion="spin" /> : cooldown > 0 ? <I icon={ClockCountdownIcon} size={20} /> : <I icon={PlayIcon} size={20} weight="fill" />}
           {label}
           {!busy && !capped && cooldown <= 0 && (
-            <span className="num inline-flex items-center gap-1 rounded-full bg-black/20 px-2 py-0.5 text-sm">
+            <span className="num inline-flex items-center gap-1 rounded-full bg-black/20 px-2 py-0.5">
               +{perAd} <TicketIcon className="size-4" />
             </span>
           )}
         </button>
-        {!adsReady && status !== 'booting' && (
-          <p className="text-[13px] text-muted">Реклама подключается — кнопка заработает в ближайшее время.</p>
-        )}
+        {!adsReady && status !== 'booting' && <p className="t-label text-muted">Реклама скоро заработает.</p>}
         {note && (
-          <p className="text-[13px] text-fg" role="status">
+          <p className="t-label text-fg" role="status">
             {note}
           </p>
         )}
-      </section>
+      </Block>
 
       <Rewards />
 

@@ -1,64 +1,68 @@
+import type { Icon as PhIcon } from '@phosphor-icons/react';
+import { BombIcon, ChartLineUpIcon, I, JarIcon, PokerChipIcon, RocketIcon, ShieldCheckIcon, SpadeIcon, TriangleIcon } from '../icons';
 import { setState, type Game } from '../store';
-import { haptic } from '../tg';
-import { Pill, Screen } from '../ui';
+import { InfoButton, Screen } from '../ui';
 
 interface Mode {
-  id?: Game;
+  id: Game;
   name: string;
+  /** Four words at most (DESIGN.md §6). */
   pitch: string;
-  /** One line under the pitch: return to player, or the house fee for PvP. */
+  /** Return to player, or the house fee for PvP. */
   stat: string;
-  kind: 'Соло' | 'Живой стол' | 'PvP';
-  /** Two-colour felt for the card art. */
+  kind: 'Соло' | 'Стол' | 'PvP';
+  icon: PhIcon;
+  /** Card felt and the icon's accent. */
   felt: [string, string];
-  glyph: string;
+  accent: string;
 }
 
 const MODES: Mode[] = [
-  { id: 'roulette', name: 'Рулетка', pitch: 'Общий стол: красное ×2, чёрное ×2, зелёное ×14.', stat: 'RTP 93,3%', kind: 'Живой стол', felt: ['#0f5a3c', '#0a3a28'], glyph: '◉' },
-  { id: 'honeypot', name: 'Honeypot', pitch: 'Все вкладывают в один банк. Больше вклад — выше шанс забрать всё.', stat: 'Комиссия 5%', kind: 'PvP', felt: ['#6a4a0a', '#3b2806'], glyph: '⬢' },
-  { id: 'poker', name: 'Видеопокер', pitch: 'Jacks or Better. Пять карт, один обмен.', stat: 'RTP 97,3%', kind: 'Соло', felt: ['#1c3f8a', '#132a5c'], glyph: '♠' },
-  { id: 'crash', name: 'Краш', pitch: 'Общий раунд: множитель растёт, успей забрать до падения.', stat: 'RTP 96%', kind: 'Живой стол', felt: ['#6b1328', '#460c1a'], glyph: '↗' },
-  { id: 'chart', name: 'Курс', pitch: 'Общий график: жми клетки, через которые пройдёт курс.', stat: 'RTP 94%', kind: 'Живой стол', felt: ['#0d4a6b', '#082c40'], glyph: '∿' },
-  { id: 'mines', name: 'Мины', pitch: 'Открывай клетки, забирай множитель до взрыва.', stat: 'RTP 96%', kind: 'Соло', felt: ['#5a1f4a', '#3b1431'], glyph: '✦' },
-  { id: 'plinko', name: 'Плинко', pitch: 'Шарик падает по пинам в лунку с множителем.', stat: 'RTP 96%', kind: 'Соло', felt: ['#6a3a0e', '#452607'], glyph: '●' },
+  { id: 'roulette', name: 'Рулетка', pitch: 'Общий стол, до ×14', stat: 'RTP 93,3%', kind: 'Стол', icon: PokerChipIcon, felt: ['#0f5a3c', '#0a3a28'], accent: '#5cf2b0' },
+  { id: 'honeypot', name: 'Honeypot', pitch: 'Банк забирает один', stat: 'Комиссия 5%', kind: 'PvP', icon: JarIcon, felt: ['#6a4a0a', '#3b2806'], accent: '#ffc547' },
+  { id: 'poker', name: 'Видеопокер', pitch: 'Jacks or Better', stat: 'RTP 97,3%', kind: 'Соло', icon: SpadeIcon, felt: ['#1c3f8a', '#132a5c'], accent: '#8fb4ff' },
+  { id: 'crash', name: 'Краш', pitch: 'Забери до падения', stat: 'RTP 96%', kind: 'Стол', icon: RocketIcon, felt: ['#6b1328', '#460c1a'], accent: '#ff7a95' },
+  { id: 'chart', name: 'Курс', pitch: 'Угадай путь графика', stat: 'RTP 94%', kind: 'Стол', icon: ChartLineUpIcon, felt: ['#0d4a6b', '#082c40'], accent: '#6fd3ff' },
+  { id: 'mines', name: 'Мины', pitch: 'Обходи мины', stat: 'RTP 96%', kind: 'Соло', icon: BombIcon, felt: ['#5a1f4a', '#3b1431'], accent: '#ff8ae0' },
+  { id: 'plinko', name: 'Плинко', pitch: 'Шарик и множители', stat: 'RTP 96%', kind: 'Соло', icon: TriangleIcon, felt: ['#6a3a0e', '#452607'], accent: '#ffb066' },
 ];
 
 export function Games() {
   return (
     <Screen>
-      <p className="text-[13px] text-muted">
-        Исход каждой игры считает сервер и публикует хэш сида до ставки — результат можно проверить.
-      </p>
+      <div className="-mb-1 flex items-center justify-between">
+        <span className="t-label inline-flex items-center gap-1.5 text-win">
+          <I icon={ShieldCheckIcon} size={18} weight="fill" /> Честная игра
+        </span>
+        <InfoButton title="Честная игра">
+          <p>Исход каждого раунда считает сервер из сида, хэш которого публикуется до ставки.</p>
+          <p>После раунда сид раскрывается — результат можно пересчитать самому в профиле.</p>
+        </InfoButton>
+      </div>
       <div className="grid grid-cols-2 gap-3">
         {MODES.map((m) => (
           <button
-            key={m.name}
+            key={m.id}
             type="button"
-            disabled={!m.id}
-            onClick={() => {
-              if (!m.id) return;
-              setState({ game: m.id });
-            }}
-            className={`press relative flex min-h-[176px] flex-col justify-between overflow-hidden rounded-card border p-3.5 text-left ${
-              m.id ? 'border-white/12' : 'border-line opacity-70'
-            }`}
+            onClick={() => setState({ game: m.id })}
+            className="press group relative flex h-[164px] flex-col justify-between overflow-hidden rounded-card border border-white/10 p-3.5 text-left"
             style={{ background: `radial-gradient(120% 90% at 100% 0%, ${m.felt[0]}, ${m.felt[1]} 70%)` }}
           >
-            <span aria-hidden="true" className="pointer-events-none absolute -right-3 -top-6 text-[96px] leading-none opacity-15 select-none">
-              {m.glyph}
+            {/* The game's icon, big and faint in the corner, and crisp at the top. */}
+            <span aria-hidden="true" className="pointer-events-none absolute -right-5 -top-5 opacity-[0.12]" style={{ color: m.accent }}>
+              <I icon={m.icon} size={112} weight="fill" />
             </span>
-            <div className="flex flex-wrap gap-1">
-              <Pill>{m.kind}</Pill>
-            </div>
-            <div className="flex flex-col gap-1">
-              <h2 className="text-[17px] font-bold">{m.name}</h2>
-              <p className="text-[12.5px] leading-snug text-fg/75">{m.pitch}</p>
-              <div className="mt-1 flex items-center justify-between">
-                <span className="num text-[11px] font-bold text-fg/60">{m.stat}</span>
-                <span className={`shrink-0 text-[11px] font-bold ${m.id ? 'text-win' : 'text-ticket'}`}>{m.id ? 'Играть →' : 'Скоро'}</span>
-              </div>
-            </div>
+            <span className="flex items-start justify-between">
+              <span className="flex size-11 items-center justify-center rounded-xl bg-black/25" style={{ color: m.accent }}>
+                <I icon={m.icon} size={26} className="transition-transform duration-300 group-active:scale-90" />
+              </span>
+              <span className="t-micro rounded-full bg-black/30 px-2 py-1 text-fg/80">{m.kind}</span>
+            </span>
+            <span className="flex flex-col gap-0.5">
+              <span className="text-[17px] font-bold leading-[22px]">{m.name}</span>
+              <span className="t-label truncate text-fg/70">{m.pitch}</span>
+              <span className="num t-micro mt-1 text-fg/50">{m.stat}</span>
+            </span>
           </button>
         ))}
       </div>

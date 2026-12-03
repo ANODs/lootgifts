@@ -57,7 +57,7 @@ function Orders() {
                   {o.name}
                   {o.giftNumber ? <span className="num text-muted"> #{o.giftNumber}</span> : null}
                 </div>
-                <div className="num text-[12px] text-muted">
+                <div className="num t-label text-muted">
                   {o.kind === 'lucky' ? 'Выигрыш в лаки-бай' : o.kind === 'case' ? 'Из кейса' : 'Покупка'} · {time.format(o.createdAt * 1000)}
                 </div>
               </div>
@@ -174,7 +174,7 @@ export function Profile() {
               <li key={e.id} className="flex items-center justify-between gap-3 px-4 py-3">
                 <div className="min-w-0">
                   <div className="truncate text-sm font-bold">{e.note ?? KIND_LABEL[e.kind]}</div>
-                  <div className="num text-[12px] text-muted">
+                  <div className="num t-label text-muted">
                     {KIND_LABEL[e.kind]} · {time.format(e.ts * 1000)}
                   </div>
                 </div>
@@ -183,7 +183,7 @@ export function Profile() {
                     {e.delta > 0 ? '+' : '−'}
                     {Math.abs(e.delta).toLocaleString('ru-RU')}
                   </div>
-                  <div className="num text-[11px] text-muted">{e.balanceAfter.toLocaleString('ru-RU')}</div>
+                  <div className="num t-label text-muted">{e.balanceAfter.toLocaleString('ru-RU')}</div>
                 </div>
               </li>
             ))}

@@ -4,7 +4,7 @@ import { formatTickets } from '@lootgifts/shared/pricing';
 import { api, ApiError } from './api';
 import { getState, setState, useStore } from './store';
 import { haptic, tg } from './tg';
-import { Pill, Sheet, Tickets } from './ui';
+import { Pill, Sheet, StarMark, Tickets } from './ui';
 
 // TON Connect is heavy; it loads only when someone opens the GRAM tab.
 const GramPanel = lazy(() => import('./GramPanel'));
@@ -68,7 +68,11 @@ function StarsPanel({ options }: { options: TopupOptions | null }) {
             {p.bonusPct > 0 && <Pill tone="win">+{p.bonusPct}%</Pill>}
           </div>
           <span className="num shrink-0 rounded-xl bg-ticket px-3 py-1.5 text-sm font-extrabold text-ticket-ink">
-            {busy === p.id ? '…' : `${p.stars} ⭐`}
+            {busy === p.id ? '…' : (
+              <span className="inline-flex items-center gap-1">
+                {p.stars} <StarMark className="size-4 text-ticket-ink" />
+              </span>
+            )}
           </span>
         </button>
       ))}
@@ -101,7 +105,7 @@ export function TopupSheet() {
         <div className="grid grid-cols-2 gap-1 rounded-2xl bg-panel-2 p-1" role="tablist">
           {(
             [
-              ['stars', 'Звёзды ⭐'],
+              ['stars', 'Звёзды'],
               ['gram', 'GRAM'],
             ] as const
           ).map(([id, label]) => (
@@ -127,9 +131,9 @@ export function TopupSheet() {
           </Suspense>
         )}
         {options && tab === 'stars' && (
-          <p className="num text-[12px] text-muted">
-            Курс: 1 ⭐ = {options.stars[0] ? formatTickets(options.stars[0].tickets / options.stars[0].stars) : '—'}{' '}
-            билетов, на больших пакетах бонус.
+          <p className="num t-label text-muted">
+            1 <StarMark className="size-3.5 align-[-2px] text-[#ffd34d]" /> = {options.stars[0] ? formatTickets(options.stars[0].tickets / options.stars[0].stars) : '—'}{' '}
+            билетов
           </p>
         )}
       </div>

@@ -61,7 +61,7 @@ function WalletButton() {
         </span>
         <span className="min-w-0">
           <span className="block font-bold text-fg">Подключить кошелёк</span>
-          <span className="block truncate text-[12px] text-muted">Gram Wallet, Walt, Keeper и другие</span>
+          <span className="block truncate t-label text-muted">Gram Wallet, Walt, Keeper и другие</span>
         </span>
       </button>
     );
@@ -95,12 +95,12 @@ function WalletButton() {
           <span className="size-2 rounded-full bg-win" aria-hidden="true" />
           {info.name ?? 'Кошелёк'}
         </span>
-        <span className="num block truncate font-mono text-[12px] text-muted">{copied ? 'Адрес скопирован' : short(address)}</span>
+        <span className="num block truncate font-mono t-label text-muted">{copied ? 'Адрес скопирован' : short(address)}</span>
       </button>
       <button
         type="button"
         onClick={() => ui.disconnect()}
-        className="press shrink-0 rounded-xl bg-panel px-3 py-2 text-[12px] font-bold text-muted"
+        className="press shrink-0 rounded-xl bg-panel px-3 py-2 t-label font-bold text-muted"
       >
         Отключить
       </button>
@@ -194,7 +194,7 @@ function Panel({ ticketsPerGram, minGram }: { ticketsPerGram: number; minGram: n
         type="button"
         disabled={!address || phase === 'signing' || phase === 'waiting'}
         onClick={pay}
-        className="press font-display h-14 rounded-2xl bg-gram text-[15px] font-bold text-ink disabled:bg-panel-2 disabled:text-muted"
+        className="press t-body h-14 rounded-2xl bg-gram font-bold text-ink disabled:bg-panel-2 disabled:text-muted"
       >
         {!address
           ? 'Сначала подключите кошелёк'
@@ -209,10 +209,7 @@ function Panel({ ticketsPerGram, minGram }: { ticketsPerGram: number; minGram: n
           {note}
         </p>
       )}
-      <p className="text-[12px] leading-relaxed text-muted">
-        GRAM уходят в призовой фонд маркета на Portals — из них покупаются подарки. Курс:{' '}
-        <span className="num">1 GRAM = {ticketsPerGram.toLocaleString('ru-RU')}</span> билетов.
-      </p>
+      <p className="num t-label text-muted">1 GRAM = {ticketsPerGram.toLocaleString('ru-RU')} билетов</p>
     </div>
   );
 }

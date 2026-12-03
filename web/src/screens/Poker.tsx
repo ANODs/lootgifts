@@ -6,7 +6,7 @@ import { api, ApiError } from '../api';
 import { credit } from '../Topup';
 import { setState, useStore } from '../store';
 import { haptic } from '../tg';
-import { Tickets } from '../ui';
+import { Cost, FairButton, Tickets } from '../ui';
 import { Fairness } from './Fairness';
 
 const BETS = [10, 50, 100, 500, 1000];
@@ -34,7 +34,7 @@ function Card({ card, held, faceDown, onClick, disabled }: { card: number; held:
       className="press relative flex aspect-[5/7] flex-col"
     >
       <span
-        className={`absolute -top-5 left-0 right-0 text-center text-[10px] font-extrabold tracking-[0.12em] text-ticket transition-opacity ${
+        className={`absolute -top-5 left-0 right-0 text-center text-[12px] font-extrabold tracking-[0.12em] text-ticket transition-opacity ${
           held ? 'opacity-100' : 'opacity-0'
         }`}
       >
@@ -124,10 +124,8 @@ export function Poker() {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between">
-        <span className="num text-[12px] text-muted">Jacks or Better 8/5 · RTP 97,3%</span>
-        <button type="button" onClick={() => setFair(true)} className="press text-[12px] font-bold text-ticket">
-          Честность ✓
-        </button>
+        <span className="num t-label text-muted">Jacks or Better · RTP 97,3%</span>
+        <FairButton onClick={() => setFair(true)} />
       </div>
       <Fairness open={fair} onClose={() => setFair(false)} />
 
@@ -137,7 +135,7 @@ export function Poker() {
           return (
             <div
               key={r}
-              className={`flex items-center justify-between px-3 py-1 text-[12.5px] ${hit ? 'bg-ticket font-extrabold text-ticket-ink' : 'text-fg/85'}`}
+              className={`flex items-center justify-between px-3 py-1 text-[13px] ${hit ? 'bg-ticket font-extrabold text-ticket-ink' : 'text-fg/85'}`}
             >
               <span>{HAND_NAMES[r]}</span>
               <span className="num font-bold">{formatTickets(PAYTABLE[r] * shownBet)}</span>
@@ -199,9 +197,9 @@ export function Poker() {
         type="button"
         disabled={busy || status !== 'ready'}
         onClick={open ? draw : deal}
-        className="press font-display flex h-14 items-center justify-center gap-2 rounded-2xl bg-hot text-[15px] font-bold text-white disabled:bg-panel-2 disabled:text-muted"
+        className="press t-body flex h-14 items-center justify-center gap-2 rounded-2xl bg-hot font-bold text-white disabled:bg-panel-2 disabled:text-muted"
       >
-        {busy ? '…' : open ? 'Заменить' : <>{done ? 'Ещё раз' : 'Раздать'} · <Tickets n={bet} /></>}
+        {busy ? '…' : open ? 'Заменить' : <>{done ? 'Ещё раз' : 'Раздать'} <Cost n={bet} /></>}
       </button>
     </div>
   );

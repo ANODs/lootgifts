@@ -10,7 +10,8 @@ import { credit } from '../Topup';
 import { setState, useStore } from '../store';
 import { haptic } from '../tg';
 import { play } from '../sound';
-import { BetChips, Tickets } from '../ui';
+import { BombIcon, DiamondIcon, I } from '../icons';
+import { BetChips, Cost, FairButton, Rules, Tickets } from '../ui';
 import { Fairness } from './Fairness';
 
 const MINE_COUNTS = [1, 3, 5, 10, 24];
@@ -97,9 +98,7 @@ export function Mines() {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex justify-end">
-        <button type="button" onClick={() => setFair(true)} className="press text-[12px] font-bold text-ticket">
-          Честность ✓
-        </button>
+        <FairButton onClick={() => setFair(true)} />
       </div>
       <Fairness open={fair} onClose={() => setFair(false)} />
       <div className="grid grid-cols-3 gap-2 text-center">
@@ -141,7 +140,11 @@ export function Mines() {
                         : 'bg-panel'
               }`}
             >
-              {safe ? <span className="text-win">◆</span> : mine ? '💣' : null}
+              {safe ? (
+                <I icon={DiamondIcon} size={26} weight="fill" motion="pop" className="text-win" />
+              ) : mine ? (
+                <I icon={BombIcon} size={26} weight="fill" motion="pop" className="text-hot" />
+              ) : null}
             </button>
           );
         })}
@@ -163,9 +166,9 @@ export function Mines() {
           type="button"
           disabled={busy || game!.revealed.length === 0}
           onClick={cashout}
-          className="press font-display flex h-14 items-center justify-center gap-2 rounded-2xl bg-win text-[15px] font-bold text-ink disabled:bg-panel-2 disabled:text-muted"
+          className="press t-body flex h-14 items-center justify-center gap-2 rounded-2xl bg-win font-bold text-ink disabled:bg-panel-2 disabled:text-muted"
         >
-          {game!.revealed.length === 0 ? 'Откройте клетку' : <>Забрать · <Tickets n={Math.floor((game!.bet * game!.multiplier) / 100)} /></>}
+          {game!.revealed.length === 0 ? 'Откройте клетку' : <>Забрать <Cost n={Math.floor((game!.bet * game!.multiplier) / 100)} /></>}
         </button>
       ) : (
         <>
@@ -189,16 +192,18 @@ export function Mines() {
             type="button"
             disabled={busy || status !== 'ready'}
             onClick={start}
-            className="press font-display flex h-14 items-center justify-center gap-2 rounded-2xl bg-hot text-[15px] font-bold text-white disabled:bg-panel-2 disabled:text-muted"
+            className="press t-body flex h-14 items-center justify-center gap-2 rounded-2xl bg-hot font-bold text-white disabled:bg-panel-2 disabled:text-muted"
           >
-            {over ? 'Ещё раз' : 'Играть'} · <Tickets n={bet} />
+            {over ? 'Ещё раз' : 'Играть'} <Cost n={bet} />
           </button>
         </>
       )}
-      <p className="text-[12px] leading-relaxed text-muted">
+      <Rules>
+        <p>
         Мины расставляются до первого хода из вашего сида — после его смены раунд можно пересчитать в «Честности».
         Отдача — 96% от честного множителя.
-      </p>
+        </p>
+      </Rules>
     </div>
   );
 }

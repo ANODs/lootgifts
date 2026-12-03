@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { FairState } from '@lootgifts/shared/fair';
 import { roundRandom, sha256Hex, shuffled } from '@lootgifts/shared/fair';
 import { api, ApiError, type Round } from '../api';
+import { CheckCircleIcon, I, XCircleIcon } from '../icons';
 import { Sheet } from '../ui';
 
 const STORE = 'lg:revealed-seeds';
@@ -137,7 +138,7 @@ export function Fairness({ open, onClose }: { open: boolean; onClose: () => void
               const k = `${r.serverSeedHash}:${r.nonce}`;
               const ok = checks[k];
               return (
-                <li key={k} className="flex items-center justify-between gap-2 px-3 py-2 text-[12.5px]">
+                <li key={k} className="flex items-center justify-between gap-2 px-3 py-2 text-[13px]">
                   <span>
                     {r.game === 'roulette'
                       ? `Рулетка · ${r.result.pocket}`
@@ -151,7 +152,14 @@ export function Fairness({ open, onClose }: { open: boolean; onClose: () => void
                     <span className="num text-muted"> · раунд {r.nonce}</span>
                   </span>
                   <span className={`num font-bold ${ok === undefined ? 'text-muted' : ok ? 'text-win' : 'text-hot'}`}>
-                    {ok === undefined ? 'сид ещё скрыт' : ok ? '✓ сходится' : '✗ не сходится'}
+                    {ok === undefined ? (
+                      'сид ещё скрыт'
+                    ) : (
+                      <span className="inline-flex items-center gap-1">
+                        <I icon={ok ? CheckCircleIcon : XCircleIcon} size={16} weight="fill" motion="pop" />
+                        {ok ? 'сходится' : 'не сходится'}
+                      </span>
+                    )}
                   </span>
                 </li>
               );
