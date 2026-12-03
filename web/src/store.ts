@@ -4,9 +4,12 @@ import { useSyncExternalStore } from 'react';
 import type { ApiUser, PublicConfig } from '@lootgifts/shared/api';
 
 export type Tab = 'earn' | 'games' | 'market' | 'profile';
+export type Game = 'roulette' | 'honeypot' | 'poker';
 
 export interface State {
   tab: Tab;
+  /** A game page open over the tabs. */
+  game: Game | null;
   status: 'booting' | 'ready' | 'guest' | 'error';
   error: string | null;
   user: ApiUser | null;
@@ -21,6 +24,7 @@ export interface State {
 
 let state: State = {
   tab: 'earn',
+  game: null,
   status: 'booting',
   error: null,
   user: null,

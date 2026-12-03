@@ -76,19 +76,3 @@ export const haptic = {
   success: () => tg?.HapticFeedback?.notificationOccurred('success'),
   error: () => tg?.HapticFeedback?.notificationOccurred('error'),
 };
-
-/** Shows Telegram's native back button while `active`; calls onBack when pressed. */
-export function bindBackButton(active: boolean, onBack: () => void): () => void {
-  const bb = tg?.BackButton;
-  if (!bb) return () => {};
-  if (!active) {
-    bb.hide();
-    return () => {};
-  }
-  bb.show();
-  bb.onClick(onBack);
-  return () => {
-    bb.offClick(onBack);
-    bb.hide();
-  };
-}

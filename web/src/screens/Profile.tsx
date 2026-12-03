@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import type { ApiOrder, LedgerEntry, LedgerKind, OrderStatus } from '@lootgifts/shared/api';
 import { api } from '../api';
 import { useStore } from '../store';
-import { BalanceStub, Pill, Screen } from '../ui';
+import { Pill, Screen, Tickets } from '../ui';
+import { setState as setApp } from '../store';
 
 const ORDER_STATUS: Record<OrderStatus, { label: string; tone: 'muted' | 'hot' | 'win' | 'ticket' }> = {
   queued: { label: 'Покупаем', tone: 'ticket' },
@@ -87,6 +88,7 @@ const time = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short', 
 export function Profile() {
   const user = useStore((s) => s.user);
   const status = useStore((s) => s.status);
+  const balance = useStore((s) => s.balance);
   const [entries, setEntries] = useState<LedgerEntry[] | null>(null);
 
   useEffect(() => {
@@ -98,7 +100,7 @@ export function Profile() {
   }, [status]);
 
   return (
-    <Screen title="Профиль">
+    <Screen>
       <div className="flex items-center gap-3">
         {user?.photoUrl ? (
           <img src={user.photoUrl} alt="" className="size-14 rounded-full bg-panel object-cover" />
@@ -115,7 +117,20 @@ export function Profile() {
         </div>
       </div>
 
-      <BalanceStub />
+      <section className="flex items-center justify-between gap-3 rounded-card border border-line bg-panel p-4">
+        <div>
+          <div className="eyebrow">Баланс</div>
+          <Tickets n={balance} className="font-display mt-1 text-2xl" />
+        </div>
+        <button
+          type="button"
+          disabled={status !== 'ready'}
+          onClick={() => setApp({ topupOpen: true })}
+          className="press rounded-2xl bg-ticket px-4 py-3 text-sm font-extrabold text-ticket-ink disabled:opacity-50"
+        >
+          Пополнить
+        </button>
+      </section>
 
       <Orders />
 

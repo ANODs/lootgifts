@@ -3,7 +3,7 @@ import { api, ApiError } from '../api';
 import { showRewarded } from '../ads';
 import { getState, setState, useStore } from '../store';
 import { haptic, tg } from '../tg';
-import { BalanceStub, Pill, Screen, TicketIcon } from '../ui';
+import { Pill, Screen, TicketIcon } from '../ui';
 
 type AdPhase = 'idle' | 'starting' | 'watching' | 'crediting';
 
@@ -106,8 +106,7 @@ export function Earn() {
   const adsReady = Boolean(blockId);
 
   return (
-    <Screen title="Билеты">
-      <BalanceStub />
+    <Screen>
 
       {status === 'guest' && (
         <div className="rounded-card border border-line bg-panel p-4 text-sm text-muted">

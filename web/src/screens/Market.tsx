@@ -397,7 +397,6 @@ export function Market() {
 
   return (
     <Screen
-      title="Маркет"
       right={
         data && data.updatedAt > 0 ? (
           <span className="num pb-1 text-[11px] text-muted">1 GRAM ≈ ${Number(data.gramUsd).toFixed(2)}</span>

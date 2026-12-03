@@ -61,7 +61,7 @@ function Strip({ slot, round, spinning }: { slot: number | null; round: number; 
   );
 }
 
-export function Roulette({ onBack }: { onBack: () => void }) {
+export function Roulette() {
   const me = useStore((s) => s.user);
   const balance = useStore((s) => s.balance);
   const status = useStore((s) => s.status);
@@ -119,10 +119,7 @@ export function Roulette({ onBack }: { onBack: () => void }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-center justify-between">
-        <button type="button" onClick={onBack} className="press text-sm font-bold text-muted">
-          ← Игры
-        </button>
+      <div className="flex items-center justify-end">
         <span className="flex items-center gap-1.5 text-[12px] text-muted">
           <span className={`size-2 rounded-full ${online ? 'bg-win' : 'bg-hot'}`} aria-hidden="true" />
           {online ? `Раунд ${state?.round ?? '…'}` : 'Подключаемся…'}

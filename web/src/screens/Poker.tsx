@@ -7,6 +7,7 @@ import { credit } from '../Topup';
 import { setState, useStore } from '../store';
 import { haptic } from '../tg';
 import { Tickets } from '../ui';
+import { Fairness } from './Fairness';
 
 const BETS = [10, 50, 100, 500, 1000];
 const ORDER: HandRank[] = [
@@ -56,7 +57,7 @@ function Card({ card, held, faceDown, onClick, disabled }: { card: number; held:
   );
 }
 
-export function Poker({ onBack }: { onBack: () => void }) {
+export function Poker() {
   const balance = useStore((s) => s.balance);
   const status = useStore((s) => s.status);
   const maxBet = useStore((s) => s.config?.games.maxBet) ?? 1000;
@@ -65,6 +66,7 @@ export function Poker({ onBack }: { onBack: () => void }) {
   const [hold, setHold] = useState([false, false, false, false, false]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fair, setFair] = useState(false);
 
   // Pick up a hand left open, e.g. after the app was closed mid-deal.
   useEffect(() => {
@@ -123,11 +125,12 @@ export function Poker({ onBack }: { onBack: () => void }) {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between">
-        <button type="button" onClick={onBack} className="press text-sm font-bold text-muted">
-          ← Игры
-        </button>
         <span className="num text-[12px] text-muted">Jacks or Better 8/5 · RTP 97,3%</span>
+        <button type="button" onClick={() => setFair(true)} className="press text-[12px] font-bold text-ticket">
+          Честность ✓
+        </button>
       </div>
+      <Fairness open={fair} onClose={() => setFair(false)} />
 
       <div className="overflow-hidden rounded-card border border-line bg-[#13302a]">
         {ORDER.map((r) => {

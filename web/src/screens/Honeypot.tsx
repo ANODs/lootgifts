@@ -64,7 +64,7 @@ function PotBar({ state, myId }: { state: HoneypotState; myId: number | undefine
   );
 }
 
-export function Honeypot({ onBack }: { onBack: () => void }) {
+export function Honeypot() {
   const me = useStore((s) => s.user);
   const balance = useStore((s) => s.balance);
   const status = useStore((s) => s.status);
@@ -113,10 +113,7 @@ export function Honeypot({ onBack }: { onBack: () => void }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-center justify-between">
-        <button type="button" onClick={onBack} className="press text-sm font-bold text-muted">
-          ← Игры
-        </button>
+      <div className="flex items-center justify-end">
         <span className="flex items-center gap-1.5 text-[12px] text-muted">
           <span className={`size-2 rounded-full ${online ? 'bg-win' : 'bg-hot'}`} aria-hidden="true" />
           {online ? `Банк №${state?.round ?? '…'}` : 'Подключаемся…'}

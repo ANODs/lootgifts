@@ -6,10 +6,13 @@ import { Earn } from './screens/Earn';
 import { Games } from './screens/Games';
 import { Market } from './screens/Market';
 import { Profile } from './screens/Profile';
-import { setState, useStore, type Tab } from './store';
+import { setState, useStore, type Game, type Tab } from './store';
 import { askWriteAccess, initTelegram, tg } from './tg';
-import { Dock } from './ui';
+import { Canvas, Dock, GamePage, TopBar } from './shell';
 import { TopupSheet } from './Topup';
+import { Honeypot } from './screens/Honeypot';
+import { Poker } from './screens/Poker';
+import { Roulette } from './screens/Roulette';
 
 let booted = false;
 
@@ -20,6 +23,7 @@ async function boot() {
   // Deep links: t.me/<bot>?startapp=market opens that tab.
   const start = tg?.initDataUnsafe.start_param ?? new URLSearchParams(location.search).get('startapp');
   if (start && ['earn', 'games', 'market', 'profile'].includes(start)) setState({ tab: start as Tab });
+  if (start && ['roulette', 'honeypot', 'poker'].includes(start)) setState({ tab: 'games', game: start as Game });
 
   api
     .config()
@@ -45,7 +49,6 @@ async function boot() {
 }
 
 function App() {
-  const tab = useStore((s) => s.tab);
   const status = useStore((s) => s.status);
   const error = useStore((s) => s.error);
 
@@ -55,23 +58,22 @@ function App() {
 
   return (
     <>
+      <Canvas panels={{ earn: <Earn />, games: <Games />, market: <Market />, profile: <Profile /> }} />
+      <GamePage
+        render={(g) => (g === 'roulette' ? <Roulette /> : g === 'honeypot' ? <Honeypot /> : <Poker />)}
+      />
+      <TopBar />
+      <Dock />
+      <TopupSheet />
       {status === 'error' && (
         <div
-          className="fixed inset-x-0 top-0 z-40 bg-hot px-4 py-2 text-center text-[13px] font-bold text-white"
+          className="fixed inset-x-0 top-0 z-50 bg-hot px-4 py-2 text-center text-[13px] font-bold text-white"
           style={{ paddingTop: 'calc(var(--safe-top) + 8px)' }}
           role="alert"
         >
           {error} · <button className="underline" onClick={() => location.reload()}>Обновить</button>
         </div>
       )}
-      <main>
-        {tab === 'earn' && <Earn />}
-        {tab === 'games' && <Games />}
-        {tab === 'market' && <Market />}
-        {tab === 'profile' && <Profile />}
-      </main>
-      <Dock />
-      <TopupSheet />
     </>
   );
 }
