@@ -42,8 +42,8 @@ abstract class LiveTable<S extends { round: number; endsAt: number }> extends Du
         this.state = saved.state;
         this.seed = saved.seed;
       } else {
-        await this.newSeed();
-        this.state = this.initial(1);
+        const hash = await this.newSeed();
+        this.state = { ...this.initial(1), hash };
       }
     });
   }
@@ -86,8 +86,8 @@ abstract class LiveTable<S extends { round: number; endsAt: number }> extends Du
     if (req.headers.get('Upgrade') !== 'websocket') return new Response('expected websocket', { status: 426 });
     const pair = new WebSocketPair();
     this.ctx.acceptWebSocket(pair[1]);
-    pair[1].send(JSON.stringify(this.view()));
     await this.wake();
+    pair[1].send(JSON.stringify(this.view()));
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
 
