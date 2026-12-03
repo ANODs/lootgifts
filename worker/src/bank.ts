@@ -1782,15 +1782,20 @@ export class Bank extends DurableObject<Env> {
   }
 
   /** Counts AdsGram's server callbacks, so we can see whether its Reward URLs fire at all. */
-  noteCallback(kind: 'reward' | 'task', result: string, nowSec = Math.floor(Date.now() / 1000)): void {
+  noteCallback(kind: 'reward' | 'task', result: string, userId = 0, nowSec = Math.floor(Date.now() / 1000)): void {
     const key = `adsgram:cb:${kind}`;
     const prev = JSON.parse(this.getKv(key) ?? '{"count":0}') as { count: number };
-    this.setKv(key, JSON.stringify({ count: prev.count + 1, lastAt: nowSec, last: result }));
+    // Seconds since this user's ad session started or was last credited: how late AdsGram calls.
+    const a = this.sql.exec('SELECT last_at, pending_at FROM ads WHERE user_id = ?', userId).toArray()[0];
+    const since = a ? nowSec - Math.max(Number(a.last_at ?? 0), Number(a.pending_at ?? 0)) : null;
+    this.setKv(key, JSON.stringify({ count: prev.count + 1, lastAt: nowSec, last: result, secAfterAd: since }));
   }
 
   callbackStats() {
     const read = (k: string) => JSON.parse(this.getKv(`adsgram:cb:${k}`) ?? '{"count":0,"lastAt":null,"last":null}');
-    return { reward: read('reward'), task: read('task') };
+    const today = utcDay(Math.floor(Date.now() / 1000));
+    const adsToday = Number(this.sql.exec('SELECT COALESCE(SUM(views), 0) AS n FROM ads WHERE day = ?', today).one().n);
+    return { reward: read('reward'), task: read('task'), adsToday };
   }
 
   getKv(key: string): string | null {

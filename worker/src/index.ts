@@ -165,7 +165,7 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
     const r = await bank(env).adReward(userId, adLimits(env));
     // AdsGram only needs a 200; the reason is for our own logs.
     console.log('adsgram reward callback', userId, r.credited ? 'credited' : r.reason);
-    ctx.waitUntil(bank(env).noteCallback('reward', r.credited ? 'credited' : String(r.reason)).catch(() => {}));
+    ctx.waitUntil(bank(env).noteCallback('reward', r.credited ? 'credited' : String(r.reason), userId).catch(() => {}));
     return json({ ok: true });
   }
 
