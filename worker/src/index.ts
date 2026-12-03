@@ -162,7 +162,7 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
     if (!Number.isSafeInteger(userId) || userId <= 0) return fail('bad_user', 400);
     const r = await bank(env).adReward(userId, adLimits(env));
     // AdsGram only needs a 200; the reason is for our own logs.
-    if (!r.credited) console.log('adsgram reward skipped', userId, r.reason);
+    console.log('adsgram reward callback', userId, r.credited ? 'credited' : r.reason);
     return json({ ok: true });
   }
 
@@ -173,7 +173,10 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
     const userId = Number(url.searchParams.get('userid') ?? url.searchParams.get('userId'));
     if (!Number.isSafeInteger(userId) || userId <= 0) return fail('bad_user', 400);
     // While the app credits tasks itself, this callback would pay the same task twice.
-    if (env.ADS_CLIENT_CLAIM === '1') return json({ ok: true });
+    if (env.ADS_CLIENT_CLAIM === '1') {
+      console.log('adsgram task callback (app claims)', userId);
+      return json({ ok: true });
+    }
     const t = taskLimits(env);
     const r = await bank(env).taskReward(userId, t.tickets, t.cap);
     if (!r.credited) console.log('adsgram task skipped', userId, r.reason);
