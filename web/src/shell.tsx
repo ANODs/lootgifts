@@ -27,6 +27,7 @@ export const GAME_TITLES: Record<Game, string> = {
   chart: 'Курс',
   mines: 'Мины',
   plinko: 'Плинко',
+  slots: 'Слоты',
   poker: 'Видеопокер',
 };
 

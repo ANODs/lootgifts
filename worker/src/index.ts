@@ -365,6 +365,11 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
     if (!r) return fail('not_found', 404);
     return r.ok ? json(r.value) : fail(r.code, r.code === 'no_funds' ? 402 : 409, r.message);
   }
+  if (path === '/api/slots/spin' && method === 'POST') {
+    const b = await req.json<{ bet?: number }>().catch(() => ({}) as { bet?: number });
+    const r = await bank(env).slotsSpin(uid, Number(b.bet));
+    return r.ok ? json(r.value) : fail(r.code, r.code === 'no_funds' ? 402 : 409, r.message);
+  }
   if (path === '/api/plinko/drop' && method === 'POST') {
     const b = await req.json<{ bet?: number; risk?: string }>().catch(() => ({}) as { bet?: number; risk?: string });
     const r = await bank(env).plinkoDrop(uid, Number(b.bet), String(b.risk) as PlinkoRisk);

@@ -209,6 +209,18 @@ export interface PlinkoResponse {
   proof: RoundProof;
 }
 
+export interface SlotsResponse {
+  /** Where each reel stopped: the index of its top row on the strip. */
+  stops: number[];
+  wins: { line: number; symbol: string; count: number; pay: number }[];
+  /** Hundredths of the bet over all lines. */
+  multiplier: number;
+  payout: number;
+  bet: number;
+  balance: number;
+  proof: RoundProof;
+}
+
 // --- Cases ---------------------------------------------------------------
 
 export interface CaseItemView {

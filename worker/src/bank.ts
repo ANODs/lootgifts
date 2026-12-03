@@ -18,6 +18,7 @@ import type {
   CasesResponse,
   MinesView,
   PlinkoResponse,
+  SlotsResponse,
   PokerHandView,
   PokerResponse,
   RoundProof,
@@ -36,6 +37,7 @@ import {
   plinkoPayout,
   type PlinkoRisk,
 } from '@lootgifts/shared/modes';
+import { SLOT_REELS, slotMultiplier, slotPayout, slotWins } from '@lootgifts/shared/slots';
 import { LUCKY_DEFAULTS, luckyQuote, ROLL_SPACE } from '@lootgifts/shared/luckyBuy';
 import {
   authorShare,
@@ -1082,6 +1084,45 @@ export class Bank extends DurableObject<Env> {
     if (!revealed.length) return { ok: false, code: 'bad_stake', message: 'Откройте хотя бы одну клетку.' };
     const balance = this.minesFinish(g, 'cashed', revealed, Math.floor(Date.now() / 1000));
     return { ok: true, value: { game: this.minesView(this.sql.exec('SELECT * FROM mines_games WHERE id = ?', gameId).one()), balance } };
+  }
+
+  // --- Slots ----------------------------------------------------------------
+
+  async slotsSpin(userId: number, bet: number): Promise<Placed<SlotsResponse>> {
+    const user = this.userRow(userId);
+    if (!user) return { ok: false, code: 'no_user', message: 'Войдите заново.' };
+    const { min, max } = this.gameLimits();
+    if (!Number.isSafeInteger(bet) || bet < min || bet > max) {
+      return { ok: false, code: 'bad_stake', message: `Ставка — от ${min} до ${max} билетов.` };
+    }
+    if (Number(user.balance) < bet) return { ok: false, code: 'no_funds', message: 'Не хватает билетов.' };
+    await this.ensureFair(userId);
+    const round = this.takeRound(userId);
+    const rng = await roundRandom(round.serverSeed, round.proof.clientSeed, round.proof.nonce);
+    const stops: number[] = [];
+    for (const reel of SLOT_REELS) stops.push(await rng.int(reel.length));
+    const wins = slotWins(stops);
+    const multiplier = slotMultiplier(stops);
+    const payout = slotPayout(bet, stops);
+    const nowSec = Math.floor(Date.now() / 1000);
+    try {
+      const balance = this.ctx.storage.transactionSync(() => {
+        const delta = payout - bet;
+        const r = this.applyInTx(
+          userId,
+          delta,
+          delta > 0 ? 'game_win' : 'game_bet',
+          `slots:${userId}:${round.proof.serverSeedHash.slice(0, 12)}:${round.proof.nonce}`,
+          multiplier > 0 ? `Слоты: ×${(multiplier / 100).toFixed(2)}` : 'Слоты',
+          nowSec,
+        );
+        this.recordRound(userId, 'slots', round.proof, bet, payout, { stops, multiplier }, nowSec);
+        return r.balance;
+      });
+      return { ok: true, value: { stops, wins, multiplier, payout, bet, balance, proof: round.proof } };
+    } catch (e) {
+      return this.placeError(e);
+    }
   }
 
   // --- Plinko ---------------------------------------------------------------

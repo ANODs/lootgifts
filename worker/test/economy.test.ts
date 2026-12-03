@@ -16,6 +16,7 @@ import { CHART_RTP } from '@lootgifts/shared/chart';
 import { HONEYPOT_FEE_BPS } from '@lootgifts/shared/live';
 import { LUCKY_DEFAULTS, luckyChance } from '@lootgifts/shared/luckyBuy';
 import { CRASH_EDGE_BPS, MINES_EDGE_BPS, PLINKO_TABLES, minesMultiplier } from '@lootgifts/shared/modes';
+import { SLOT_REELS, slotMultiplier } from '@lootgifts/shared/slots';
 import { PAYTABLE } from '@lootgifts/shared/poker';
 import { priceInTickets, toMicros } from '@lootgifts/shared/pricing';
 import { DAILY_REWARDS, REF_ACTIVATE_ADS, REF_FRIEND_BONUS, REF_INVITER_BONUS, REF_TIERS, refShareMilli } from '@lootgifts/shared/rewards';
@@ -82,7 +83,7 @@ describe('ads, tasks and free tickets', () => {
 });
 
 describe('games return less than they take', () => {
-  it('roulette, video poker, mines, plinko, crash, chart, honeypot', () => {
+  it('roulette, video poker, mines, plinko, slots, crash, chart, honeypot', () => {
     expect(36 / 37).toBeLessThan(1);
     expect(PAYTABLE.full_house).toBe(8); // 8/5 Jacks or Better: 97.3% with perfect play
     expect(PAYTABLE.flush).toBe(5);
@@ -97,6 +98,21 @@ describe('games return less than they take', () => {
       const rtp = t.reduce((a, m, i) => a + (binom(12, i) * m) / 100, 0) / 4096;
       expect(rtp).toBeLessThan(0.97);
     }
+    // Slots: every stop combination, exactly.
+    let slotSum = 0;
+    let slotHits = 0;
+    const [r0, r1, r2] = SLOT_REELS.map((r) => r.length);
+    for (let a = 0; a < r0; a++)
+      for (let b = 0; b < r1; b++)
+        for (let c = 0; c < r2; c++) {
+          const m = slotMultiplier([a, b, c]);
+          slotSum += m;
+          if (m > 0) slotHits++;
+        }
+    const slotRtp = slotSum / 100 / (r0 * r1 * r2);
+    expect(slotRtp).toBeLessThan(0.95);
+    expect(slotRtp).toBeGreaterThan(0.93);
+    expect(slotHits / (r0 * r1 * r2)).toBeGreaterThan(0.4);
     expect(MINES_EDGE_BPS).toBeGreaterThan(0);
     expect(CRASH_EDGE_BPS).toBeGreaterThan(0);
     expect(CHART_RTP).toBeLessThan(1);

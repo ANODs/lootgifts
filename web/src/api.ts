@@ -13,6 +13,7 @@ import type {
   CasesResponse,
   MinesView,
   PlinkoResponse,
+  SlotsResponse,
   PokerResponse,
   PublicConfig,
   RouletteSpinResponse,
@@ -78,7 +79,7 @@ export interface Me {
 }
 
 export interface Round {
-  game: 'roulette' | 'poker' | 'mines' | 'plinko' | 'case';
+  game: 'roulette' | 'poker' | 'mines' | 'plinko' | 'slots' | 'case';
   nonce: number;
   clientSeed: string;
   serverSeedHash: string;
@@ -149,6 +150,7 @@ export const api = {
     request<{ game: MinesView; balance: number }>('/api/mines/reveal', { method: 'POST', body: JSON.stringify({ gameId, tile }) }),
   minesCashout: (gameId: string) =>
     request<{ game: MinesView; balance: number }>('/api/mines/cashout', { method: 'POST', body: JSON.stringify({ gameId }) }),
+  slots: (bet: number) => request<SlotsResponse>('/api/slots/spin', { method: 'POST', body: JSON.stringify({ bet }) }),
   plinko: (bet: number, risk: string) =>
     request<PlinkoResponse>('/api/plinko/drop', { method: 'POST', body: JSON.stringify({ bet, risk }) }),
   liveBet: (game: 'roulette' | 'honeypot', amount: number, color?: string) =>

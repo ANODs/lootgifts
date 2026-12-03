@@ -1,5 +1,5 @@
 import type { Icon as PhIcon } from '@phosphor-icons/react';
-import { BombIcon, ChartLineUpIcon, I, JarIcon, PokerChipIcon, RocketIcon, ShieldCheckIcon, SpadeIcon, TriangleIcon } from '../icons';
+import { BombIcon, ChartLineUpIcon, CherriesIcon, I, JarIcon, PokerChipIcon, RocketIcon, ShieldCheckIcon, SpadeIcon, TriangleIcon } from '../icons';
 import { setState, type Game } from '../store';
 import { InfoButton, Screen } from '../ui';
 
@@ -24,6 +24,7 @@ const MODES: Mode[] = [
   { id: 'crash', name: 'Краш', pitch: 'Забери до падения', stat: 'RTP 96%', kind: 'Стол', icon: RocketIcon, felt: ['#6b1328', '#460c1a'], accent: '#ff7a95' },
   { id: 'chart', name: 'Курс', pitch: 'Угадай путь графика', stat: 'RTP 94%', kind: 'Стол', icon: ChartLineUpIcon, felt: ['#0d4a6b', '#082c40'], accent: '#6fd3ff' },
   { id: 'mines', name: 'Мины', pitch: 'Обходи мины', stat: 'RTP 96%', kind: 'Соло', icon: BombIcon, felt: ['#5a1f4a', '#3b1431'], accent: '#ff8ae0' },
+  { id: 'slots', name: 'Слоты', pitch: '5 линий, до ×150', stat: 'RTP 94%', kind: 'Соло', icon: CherriesIcon, felt: ['#4a1f6b', '#2e1345'], accent: '#d49bff' },
   { id: 'plinko', name: 'Плинко', pitch: 'Шарик и множители', stat: 'RTP 96%', kind: 'Соло', icon: TriangleIcon, felt: ['#6a3a0e', '#452607'], accent: '#ffb066' },
 ];
 

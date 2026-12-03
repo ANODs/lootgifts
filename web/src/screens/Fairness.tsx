@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { FairState } from '@lootgifts/shared/fair';
 import { roundRandom, sha256Hex, shuffled } from '@lootgifts/shared/fair';
+import { SLOT_REELS } from '@lootgifts/shared/slots';
 import { api, ApiError, type Round } from '../api';
 import { CheckCircleIcon, I, XCircleIcon } from '../icons';
 import { Sheet } from '../ui';
@@ -32,6 +33,11 @@ async function verify(round: Round, serverSeed: string): Promise<boolean> {
   if (round.game === 'mines') {
     const layout = (await shuffled(rng, 25, Number(round.result.mines))).sort((a, b) => a - b);
     return JSON.stringify(layout) === JSON.stringify(round.result.layout);
+  }
+  if (round.game === 'slots') {
+    const stops: number[] = [];
+    for (const reel of SLOT_REELS) stops.push(await rng.int(reel.length));
+    return JSON.stringify(stops) === JSON.stringify(round.result.stops);
   }
   if (round.game === 'plinko') {
     const path: number[] = [];
@@ -147,7 +153,9 @@ export function Fairness({ open, onClose }: { open: boolean; onClose: () => void
                         : r.game === 'case'
                           ? 'Кейс'
                           : r.game === 'plinko'
-                          ? `Плинко · лунка ${String(r.result.bin)}`
+                            ? `Плинко · лунка ${String(r.result.bin)}`
+                            : r.game === 'slots'
+                              ? `Слоты · ×${(Number(r.result.multiplier) / 100).toFixed(2)}`
                           : `Покер · ${String(r.result.rank)}`}
                     <span className="num text-muted"> · раунд {r.nonce}</span>
                   </span>
