@@ -83,6 +83,8 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
   const method = req.method;
 
   if (path === '/health') return json({ ok: true });
+  // Whether AdsGram's Reward URLs fire: counts and the last result, nothing about users.
+  if (path === '/adsgram/status' && method === 'GET') return json(await bank(env).callbackStats());
 
   // --- Telegram ---------------------------------------------------------
   if (path === '/bot/webhook' && method === 'POST') {
@@ -163,6 +165,7 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
     const r = await bank(env).adReward(userId, adLimits(env));
     // AdsGram only needs a 200; the reason is for our own logs.
     console.log('adsgram reward callback', userId, r.credited ? 'credited' : r.reason);
+    ctx.waitUntil(bank(env).noteCallback('reward', r.credited ? 'credited' : String(r.reason)).catch(() => {}));
     return json({ ok: true });
   }
 
@@ -175,11 +178,13 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
     // While the app credits tasks itself, this callback would pay the same task twice.
     if (env.ADS_CLIENT_CLAIM === '1') {
       console.log('adsgram task callback (app claims)', userId);
+      ctx.waitUntil(bank(env).noteCallback('task', 'app_claims').catch(() => {}));
       return json({ ok: true });
     }
     const t = taskLimits(env);
     const r = await bank(env).taskReward(userId, t.tickets, t.cap);
     if (!r.credited) console.log('adsgram task skipped', userId, r.reason);
+    ctx.waitUntil(bank(env).noteCallback('task', r.credited ? 'credited' : String(r.reason)).catch(() => {}));
     return json({ ok: true });
   }
 

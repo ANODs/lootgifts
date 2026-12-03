@@ -1781,6 +1781,18 @@ export class Bank extends DurableObject<Env> {
     }
   }
 
+  /** Counts AdsGram's server callbacks, so we can see whether its Reward URLs fire at all. */
+  noteCallback(kind: 'reward' | 'task', result: string, nowSec = Math.floor(Date.now() / 1000)): void {
+    const key = `adsgram:cb:${kind}`;
+    const prev = JSON.parse(this.getKv(key) ?? '{"count":0}') as { count: number };
+    this.setKv(key, JSON.stringify({ count: prev.count + 1, lastAt: nowSec, last: result }));
+  }
+
+  callbackStats() {
+    const read = (k: string) => JSON.parse(this.getKv(`adsgram:cb:${k}`) ?? '{"count":0,"lastAt":null,"last":null}');
+    return { reward: read('reward'), task: read('task') };
+  }
+
   getKv(key: string): string | null {
     const r = this.sql.exec('SELECT v FROM kv WHERE k = ?', key).toArray()[0];
     return r ? String(r.v) : null;
