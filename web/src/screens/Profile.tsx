@@ -82,6 +82,7 @@ const KIND_LABEL: Record<LedgerKind, string> = {
   refund: 'Возврат',
   topup: 'Пополнение',
   author: 'Автору кейса',
+  referral: 'Друзья',
   admin: 'Корректировка',
 };
 

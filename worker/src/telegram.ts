@@ -1,5 +1,6 @@
 // Bot API: webhook handling and one-time setup.
 
+import { parseRef } from '@lootgifts/shared/rewards';
 import { bank, type Env } from './env';
 import { answerPreCheckout, creditStarsPayment, type PreCheckout, type SuccessfulPayment } from './topup';
 
@@ -62,6 +63,9 @@ export async function handleUpdate(env: Env, update: Update): Promise<void> {
   if (command === '/start' || command === '/app') {
     // Writing to the bot is what lets it message the user later.
     if (msg.from) await bank(env).setWriteOk(msg.from.id).catch(() => {});
+    // Invited through the bot link: remember who, for when they first open the app.
+    const inviter = parseRef(param);
+    if (msg.from && inviter) await bank(env).rememberRef(msg.from.id, inviter).catch(() => {});
     await botCall(env, 'sendMessage', {
       chat_id: msg.chat.id,
       text: WELCOME,

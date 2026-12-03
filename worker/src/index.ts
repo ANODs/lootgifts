@@ -6,6 +6,7 @@ import { bank, chart, crash, honeypot, int, roulette, type Env } from './env';
 import type { LiveColor } from '@lootgifts/shared/live';
 import type { PlinkoRisk } from '@lootgifts/shared/modes';
 import type { CaseItemDef } from '@lootgifts/shared/cases';
+import { parseRef } from '@lootgifts/shared/rewards';
 import { readMarket, syncMarket } from './market';
 import { handleUpdate, setupBot } from './telegram';
 import { scanGramDiagnose, scanGramTopups, startGramTopup, starsInvoice, ticketsPerGram, topupOptions } from './topup';
@@ -202,7 +203,7 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
     const body = await req.json<{ initData?: string }>().catch(() => ({}) as { initData?: string });
     const data = await verifyInitData(body.initData ?? '', env.BOT_TOKEN);
     if (!data) return fail('bad_init_data', 401, 'Откройте приложение из Telegram');
-    const r = await bank(env).login(data.user, int(env.WELCOME_TICKETS, 50));
+    const r = await bank(env).login(data.user, int(env.WELCOME_TICKETS, 50), parseRef(data.startParam));
     const token = await signSession(data.user.id, env.SESSION_SECRET);
     const res: AuthResponse = { token, user: r.user, balance: r.balance, isNew: r.isNew };
     return json(res);
@@ -392,6 +393,23 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
         : await bank(env).placeLucky(uid, body.collectionId, Number(body.stake), key);
     if (!r.ok) return fail(r.code, r.code === 'no_funds' ? 402 : 409, r.message);
     return json(r.value);
+  }
+
+  // --- Daily streak and friends ---
+  if (path === '/api/rewards' && method === 'GET') {
+    // Through the bot's /start: works without a registered Main Mini App, and the
+    // bot remembers the inviter before the friend first opens the app.
+    const link = `https://t.me/${env.BOT_USERNAME}?start=ref_${uid}`;
+    const [daily, ref] = await Promise.all([bank(env).dailyStatus(uid), bank(env).refStatus(uid, link)]);
+    return json({ daily, ref });
+  }
+  if (path === '/api/daily/claim' && method === 'POST') {
+    const r = await bank(env).dailyClaim(uid);
+    return r.ok ? json(r.value) : fail(r.code, 409, r.message);
+  }
+  if (path === '/api/ref/claim' && method === 'POST') {
+    const r = await bank(env).refClaim(uid);
+    return r.ok ? json(r.value) : fail(r.code, 409, r.message);
   }
 
   // Same fallback for tasks: the app reports AdsGram's "reward" event.

@@ -48,6 +48,17 @@ import {
   type CaseItemDef,
 } from '@lootgifts/shared/cases';
 import { toMicros } from '@lootgifts/shared/pricing';
+import {
+  dailyReward,
+  parseRef,
+  REF_ACTIVATE_ADS,
+  REF_FRIEND_BONUS,
+  REF_INVITER_BONUS,
+  refShareMilli,
+  refTier,
+  type DailyStatus,
+  type RefStatus,
+} from '@lootgifts/shared/rewards';
 import { maxGramMicros, microsToDecimal, SNAPSHOT_KEY, toItem, type Snapshot } from './catalog';
 import type { Env } from './env';
 import type { TelegramUser } from './crypto';
@@ -57,7 +68,7 @@ import { notify } from './telegram';
 
 export class OrderError extends Error {
   constructor(
-    public code: 'not_found' | 'out_of_stock' | 'daily_limit' | 'no_funds' | 'bad_stake' | 'no_user',
+    public code: 'not_found' | 'out_of_stock' | 'daily_limit' | 'no_funds' | 'bad_stake' | 'no_user' | 'claimed' | 'empty',
     message: string,
   ) {
     super(message);
@@ -138,6 +149,29 @@ CREATE TABLE IF NOT EXISTS lucky (
   order_id      TEXT,
   ts            INTEGER NOT NULL,
   UNIQUE (user_id, key)
+);
+`;
+
+const REWARDS_SCHEMA = `
+CREATE TABLE IF NOT EXISTS daily (
+  user_id  INTEGER PRIMARY KEY,
+  last_day TEXT    NOT NULL,           -- UTC day of the last claim
+  streak   INTEGER NOT NULL            -- streak day that claim paid for
+);
+CREATE TABLE IF NOT EXISTS referrals (
+  user_id      INTEGER PRIMARY KEY,    -- the friend
+  inviter_id   INTEGER NOT NULL,
+  joined_at    INTEGER NOT NULL,
+  ads          INTEGER NOT NULL DEFAULT 0,
+  activated_at INTEGER,
+  earned_milli INTEGER NOT NULL DEFAULT 0  -- earned for the inviter, thousandths of a ticket
+);
+CREATE INDEX IF NOT EXISTS referrals_inviter ON referrals(inviter_id, activated_at);
+CREATE TABLE IF NOT EXISTS ref_wallet (
+  user_id       INTEGER PRIMARY KEY,
+  pending_milli INTEGER NOT NULL DEFAULT 0,
+  paid          INTEGER NOT NULL DEFAULT 0,
+  claims        INTEGER NOT NULL DEFAULT 0
 );
 `;
 
@@ -286,6 +320,7 @@ export class Bank extends DurableObject<Env> {
     this.sql = ctx.storage.sql;
     this.sql.exec(SCHEMA);
     this.sql.exec(GAMES_SCHEMA);
+    this.sql.exec(REWARDS_SCHEMA);
     // v2: whether the bot may message the user (they pressed Start or allowed it in the app).
     const cols = this.sql.exec(`SELECT name FROM pragma_table_info('users')`).toArray().map((r) => r.name);
     if (!cols.includes('write_ok')) this.sql.exec('ALTER TABLE users ADD COLUMN write_ok INTEGER NOT NULL DEFAULT 0');
@@ -362,6 +397,7 @@ export class Bank extends DurableObject<Env> {
   login(
     tg: TelegramUser,
     welcomeTickets: number,
+    ref: number | null = null,
     nowSec = Math.floor(Date.now() / 1000),
   ): { user: ApiUser; balance: number; isNew: boolean } {
     const existing = this.userRow(tg.id);
@@ -399,6 +435,12 @@ export class Bank extends DurableObject<Env> {
         nowSec,
         nowSec,
       );
+      // Who invited them: the signed start_param, or what the bot heard in /start ref_….
+      const inviter = ref ?? parseRef(this.getKv(`pref:${tg.id}`));
+      if (inviter && inviter !== tg.id && this.userRow(inviter)) {
+        this.sql.exec('INSERT OR IGNORE INTO referrals (user_id, inviter_id, joined_at) VALUES (?, ?, ?)', tg.id, inviter, nowSec);
+      }
+      this.sql.exec('DELETE FROM kv WHERE k = ?', `pref:${tg.id}`);
       if (welcomeTickets <= 0) return 0;
       return this.applyInTx(tg.id, welcomeTickets, 'welcome', String(tg.id), 'Приветственный бонус', nowSec)
         .balance;
@@ -496,7 +538,8 @@ export class Bank extends DurableObject<Env> {
         userId,
       );
       const r = this.applyInTx(userId, limits.tickets, 'ad', `${userId}:${nonce}`, 'Просмотр рекламы', nowSec);
-      return { credited: r.applied, balance: r.balance };
+      if (r.applied) this.refEarn(userId, limits.tickets, true, nowSec);
+      return { credited: r.applied, balance: this.me(userId)?.balance ?? r.balance };
     });
   }
 
@@ -516,8 +559,127 @@ export class Bank extends DurableObject<Env> {
     if (!user) return { credited: false, reason: 'no_user', balance: 0, today: 0 };
     const today = this.tasksToday(userId, nowSec);
     if (today >= cap) return { credited: false, reason: 'cap', balance: Number(user.balance), today };
-    const r = this.apply(userId, tickets, 'task', `${userId}:${utcDay(nowSec)}:${today}`, 'Задание партнёра', nowSec);
-    return { credited: r.applied, reason: r.applied ? undefined : 'duplicate', balance: r.balance, today: today + (r.applied ? 1 : 0) };
+    const r = this.ctx.storage.transactionSync(() => {
+      const a = this.applyInTx(userId, tickets, 'task', `${userId}:${utcDay(nowSec)}:${today}`, 'Задание партнёра', nowSec);
+      if (a.applied) this.refEarn(userId, tickets, false, nowSec);
+      return a;
+    });
+    return { credited: r.applied, reason: r.applied ? undefined : 'duplicate', balance: this.me(userId)?.balance ?? r.balance, today: today + (r.applied ? 1 : 0) };
+  }
+
+  // --- Daily streak --------------------------------------------------------
+
+  dailyStatus(userId: number, nowSec = Math.floor(Date.now() / 1000)): DailyStatus {
+    const today = utcDay(nowSec);
+    const r = this.sql.exec('SELECT * FROM daily WHERE user_id = ?', userId).toArray()[0];
+    const claimedToday = r?.last_day === today;
+    const continues = claimedToday || r?.last_day === utcDay(nowSec - 86_400);
+    const day = r && continues ? Number(r.streak) + 1 : 1;
+    return { day, claimedToday, next: dailyReward(day), resetsIn: 86_400 - (nowSec % 86_400) };
+  }
+
+  dailyClaim(userId: number, nowSec = Math.floor(Date.now() / 1000)): Placed<{ balance: number; reward: number; daily: DailyStatus }> {
+    if (!this.userRow(userId)) return { ok: false, code: 'no_user', message: 'Войдите заново.' };
+    const st = this.dailyStatus(userId, nowSec);
+    if (st.claimedToday) return { ok: false, code: 'claimed', message: 'Сегодняшний бонус уже получен. Возвращайтесь завтра.' };
+    const today = utcDay(nowSec);
+    const r = this.ctx.storage.transactionSync(() => {
+      this.sql.exec(
+        'INSERT INTO daily (user_id, last_day, streak) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET last_day = excluded.last_day, streak = excluded.streak',
+        userId,
+        today,
+        st.day,
+      );
+      return this.applyInTx(userId, st.next, 'daily', `${userId}:${today}`, `Ежедневный бонус, день ${st.day}`, nowSec);
+    });
+    return { ok: true, value: { balance: r.balance, reward: st.next, daily: this.dailyStatus(userId, nowSec) } };
+  }
+
+  // --- Friends -------------------------------------------------------------
+
+  /** The bot saw /start ref_…: kept until the player first opens the app. */
+  rememberRef(userId: number, inviter: number): void {
+    if (this.userRow(userId) || inviter === userId) return;
+    this.setKv(`pref:${userId}`, `ref_${inviter}`);
+  }
+
+  /**
+   * A friend earned `tickets` from an ad or a task: count the ad, activate
+   * them at the fifth (bonuses to both), and accrue the inviter's share.
+   * Runs inside the caller's transaction.
+   */
+  private refEarn(userId: number, tickets: number, isAd: boolean, nowSec: number) {
+    const r = this.sql.exec('SELECT * FROM referrals WHERE user_id = ?', userId).toArray()[0];
+    if (!r) return;
+    const inviter = Number(r.inviter_id);
+    if (!this.userRow(inviter)) return;
+    const ads = Number(r.ads) + (isAd ? 1 : 0);
+    let earned = Number(r.earned_milli);
+    let activatedAt = r.activated_at === null ? null : Number(r.activated_at);
+    if (activatedAt === null && ads >= REF_ACTIVATE_ADS) {
+      activatedAt = nowSec;
+      const name = String(this.userRow(userId)?.first_name ?? 'Друг');
+      this.applyInTx(inviter, REF_INVITER_BONUS, 'referral', `act:${userId}`, `${name} стал активным другом`, nowSec);
+      this.applyInTx(userId, REF_FRIEND_BONUS, 'referral', `joined:${userId}`, 'Бонус за приглашение', nowSec);
+      earned += REF_INVITER_BONUS * 1000;
+    }
+    const active = Number(
+      this.sql.exec('SELECT COUNT(*) AS n FROM referrals WHERE inviter_id = ? AND activated_at IS NOT NULL', inviter).one().n,
+    ) + (activatedAt !== null && r.activated_at === null ? 1 : 0);
+    const share = refShareMilli(tickets, refTier(active).tier.bps);
+    earned += share;
+    this.sql.exec('UPDATE referrals SET ads = ?, activated_at = ?, earned_milli = ? WHERE user_id = ?', ads, activatedAt, earned, userId);
+    this.sql.exec(
+      'INSERT INTO ref_wallet (user_id, pending_milli) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET pending_milli = pending_milli + excluded.pending_milli',
+      inviter,
+      share,
+    );
+  }
+
+  refStatus(userId: number, link: string): RefStatus {
+    const w = this.sql.exec('SELECT * FROM ref_wallet WHERE user_id = ?', userId).toArray()[0];
+    const counts = this.sql
+      .exec('SELECT COUNT(*) AS n, COUNT(activated_at) AS a, COALESCE(SUM(earned_milli), 0) AS e FROM referrals WHERE inviter_id = ?', userId)
+      .one();
+    const active = Number(counts.a);
+    const { tier, next } = refTier(active);
+    const friends = this.sql
+      .exec(
+        `SELECT u.first_name, r.ads, r.activated_at, r.earned_milli FROM referrals r JOIN users u ON u.id = r.user_id
+         WHERE r.inviter_id = ? ORDER BY r.earned_milli DESC, r.joined_at DESC LIMIT 30`,
+        userId,
+      )
+      .toArray()
+      .map((f) => ({ name: String(f.first_name ?? 'Друг'), ads: Number(f.ads), active: f.activated_at !== null, earned: Math.floor(Number(f.earned_milli) / 1000) }));
+    return {
+      link,
+      invited: Number(counts.n),
+      active,
+      bps: tier.bps,
+      next,
+      pending: Math.floor(Number(w?.pending_milli ?? 0) / 1000),
+      earned: Math.floor(Number(counts.e) / 1000),
+      friends,
+    };
+  }
+
+  /** Moves the whole tickets of the accrued share to the balance. */
+  refClaim(userId: number, nowSec = Math.floor(Date.now() / 1000)): Placed<{ balance: number; amount: number }> {
+    const w = this.sql.exec('SELECT * FROM ref_wallet WHERE user_id = ?', userId).toArray()[0];
+    const whole = Math.floor(Number(w?.pending_milli ?? 0) / 1000);
+    if (!w || whole < 1) return { ok: false, code: 'empty', message: 'Пока нечего забирать.' };
+    const claims = Number(w.claims) + 1;
+    const r = this.ctx.storage.transactionSync(() => {
+      this.sql.exec(
+        'UPDATE ref_wallet SET pending_milli = pending_milli - ?, paid = paid + ?, claims = ? WHERE user_id = ?',
+        whole * 1000,
+        whole,
+        claims,
+        userId,
+      );
+      return this.applyInTx(userId, whole, 'referral', `claim:${userId}:${claims}`, 'Доля с друзей', nowSec);
+    });
+    return { ok: true, value: { balance: r.balance, amount: whole } };
   }
 
   adStatus(userId: number, nowSec = Math.floor(Date.now() / 1000)) {

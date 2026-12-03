@@ -46,6 +46,7 @@ export type LedgerKind =
   | 'refund'
   | 'topup'
   | 'author'
+  | 'referral'
   | 'admin';
 
 export interface LedgerEntry {

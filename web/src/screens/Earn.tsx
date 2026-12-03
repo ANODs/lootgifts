@@ -5,6 +5,7 @@ import { credit } from '../Topup';
 import { getState, setState, useStore } from '../store';
 import { haptic, tg } from '../tg';
 import { Pill, Screen, TicketIcon } from '../ui';
+import { Rewards } from './Rewards';
 
 type AdPhase = 'idle' | 'starting' | 'watching' | 'crediting';
 
@@ -275,23 +276,10 @@ export function Earn() {
         )}
       </section>
 
+      <Rewards />
+
       <PartnerTasks />
 
-      <section className="flex flex-col gap-2">
-        <div className="eyebrow px-1">Скоро</div>
-        {[
-          ['Ежедневный бонус', 'Заходите каждый день — серия растёт', '+5…50'],
-          ['Друзья', 'Билеты за каждого приглашённого', '+100'],
-        ].map(([title, sub, reward]) => (
-          <div key={title} className="flex items-center justify-between gap-3 rounded-card bg-panel/60 px-4 py-3">
-            <div className="min-w-0">
-              <div className="font-bold">{title}</div>
-              <div className="text-[13px] text-muted">{sub}</div>
-            </div>
-            <span className="num shrink-0 text-sm font-bold text-ticket/70">{reward}</span>
-          </div>
-        ))}
-      </section>
     </Screen>
   );
 }

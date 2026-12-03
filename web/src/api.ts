@@ -20,6 +20,7 @@ import type { FairRotation, FairState } from '@lootgifts/shared/fair';
 import type { RouletteBet } from '@lootgifts/shared/roulette';
 import type { CaseItemDef } from '@lootgifts/shared/cases';
 import type { GramTopup, TopupOptions, TopupStatus } from '@lootgifts/shared/topup';
+import type { DailyStatus, RewardsResponse } from '@lootgifts/shared/rewards';
 import { tg } from './tg';
 
 const BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') ?? '';
@@ -119,6 +120,9 @@ export const api = {
     }
   },
   taskClaim: () => request<{ credited: boolean; balance: number; today: number; reason?: string }>('/api/tasks/claim', { method: 'POST' }),
+  rewards: () => request<RewardsResponse>('/api/rewards'),
+  dailyClaim: () => request<{ balance: number; reward: number; daily: DailyStatus }>('/api/daily/claim', { method: 'POST' }),
+  refClaim: () => request<{ balance: number; amount: number }>('/api/ref/claim', { method: 'POST' }),
   adClaim: () => request<{ credited: boolean; balance: number }>('/api/ads/claim', { method: 'POST' }),
   orders: () => request<OrdersResponse>('/api/orders'),
   writeAccess: () => request<{ ok: boolean }>('/api/me/write-access', { method: 'POST' }),

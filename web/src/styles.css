@@ -391,3 +391,22 @@ input[type='range']::-moz-range-thumb {
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
+
+/* The reward waiting to be taken: a slow breathing glow. */
+.glow {
+  animation: glow 1.8s ease-in-out infinite;
+}
+@keyframes glow {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 #ffc54700, 0 6px 18px -6px #ffc547;
+  }
+  50% {
+    box-shadow: 0 0 0 4px #ffc54733, 0 8px 24px -4px #ffc547;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .glow {
+    animation: none;
+  }
+}
