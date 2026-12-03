@@ -17,18 +17,22 @@ export function toMicros(decimal: string | number): number {
 }
 
 /**
- * Price of a gift in tickets.
+ * Price of a gift in tickets: (floor + sending fee) plus the buffer. The buffer
+ * covers the fee too, so a ticket spent on any gift, cheap or dear, costs the
+ * house at most (1 + slippage) / (1 + buffer) of its face value.
  * @param floorGramMicros gift price on the marketplace, micro-GRAM
  * @param gramUsdMicros   USD per 1 GRAM, micro-USD
+ * @param feeGramMicros   what Portals charges to send the gift, micro-GRAM
  */
 export function priceInTickets(
   floorGramMicros: number,
   gramUsdMicros: number,
   p: PricingParams,
+  feeGramMicros = 0,
 ): number {
   if (!(floorGramMicros > 0) || !(gramUsdMicros > 0) || !(p.ticketUsdMicros > 0)) return 0;
   // micro-GRAM * micro-USD/GRAM = 1e-12 USD; BigInt keeps the product exact.
-  const usdPico = BigInt(floorGramMicros) * BigInt(gramUsdMicros);
+  const usdPico = BigInt(floorGramMicros + Math.max(0, feeGramMicros)) * BigInt(gramUsdMicros);
   const withBuffer = usdPico * BigInt(10_000 + p.bufferBps);
   const denom = BigInt(p.ticketUsdMicros) * 1_000_000n * 10_000n;
   return Number((withBuffer + denom - 1n) / denom); // ceil

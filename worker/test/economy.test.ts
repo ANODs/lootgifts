@@ -1,0 +1,114 @@
+// The house keeps at least MIN_MARGIN from every way tickets come in, worst
+// case, with the live config. See shared/src/economy.ts for the model.
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import {
+  CPM_CAUTIOUS_USD,
+  MIN_MARGIN,
+  TASK_USD_ASSUMED,
+  TICKET_USD,
+  giftCostRatio,
+  margin,
+  starNetUsd,
+} from '@lootgifts/shared/economy';
+import { CASE_AUTHOR_BPS, CASE_RTP_OURS_BPS, CASE_RTP_USER_BPS } from '@lootgifts/shared/cases';
+import { CHART_RTP } from '@lootgifts/shared/chart';
+import { HONEYPOT_FEE_BPS } from '@lootgifts/shared/live';
+import { LUCKY_DEFAULTS, luckyChance } from '@lootgifts/shared/luckyBuy';
+import { CRASH_EDGE_BPS, MINES_EDGE_BPS, PLINKO_TABLES, minesMultiplier } from '@lootgifts/shared/modes';
+import { PAYTABLE } from '@lootgifts/shared/poker';
+import { priceInTickets, toMicros } from '@lootgifts/shared/pricing';
+import { DAILY_REWARDS, REF_ACTIVATE_ADS, REF_FRIEND_BONUS, REF_INVITER_BONUS, REF_TIERS, refShareMilli } from '@lootgifts/shared/rewards';
+import { STAR_PACKS, packTickets } from '@lootgifts/shared/topup';
+
+const toml = readFileSync(new URL('../wrangler.toml', import.meta.url), 'utf8');
+const v = (k: string) => {
+  const m = new RegExp(`^${k}\\s*=\\s*"([^"]*)"`, 'm').exec(toml);
+  if (!m) throw new Error(`${k} missing in wrangler.toml`);
+  return Number(m[1]);
+};
+
+const k = giftCostRatio(v('PRICE_BUFFER_BPS'), v('MAX_SLIPPAGE_BPS'));
+const perAd = v('TICKETS_PER_AD');
+const adIncome = (CPM_CAUTIOUS_USD / 1000) / TICKET_USD; // tickets of face per view
+const topShare = REF_TIERS[REF_TIERS.length - 1].bps;
+const share = (t: number) => refShareMilli(t, topShare) / 1000;
+
+describe('a ticket spent on a gift', () => {
+  it('costs at most (1 + slippage) / (1 + buffer) of face', () => {
+    expect(v('MAX_SLIPPAGE_BPS')).toBeLessThan(v('PRICE_BUFFER_BPS'));
+    expect(k).toBeLessThan(0.92);
+  });
+  it('holds for cheap and dear gifts alike, the sending fee included', () => {
+    const p = { ticketUsdMicros: v('TICKET_USD_MICROS'), bufferBps: v('PRICE_BUFFER_BPS') };
+    const usd = toMicros('0.889778');
+    const fee = toMicros('0.45');
+    for (const floor of ['0.5', '1', '5.91', '11.62', '250', '7800']) {
+      const price = priceInTickets(toMicros(floor), usd, p, fee);
+      const worstCostUsd = ((toMicros(floor) * (1 + v('MAX_SLIPPAGE_BPS') / 10_000) + fee) / 1e6) * (usd / 1e6);
+      expect(worstCostUsd / (price * TICKET_USD)).toBeLessThanOrEqual(k + 1e-9);
+    }
+  });
+});
+
+describe('top-ups', () => {
+  const starIncome = starNetUsd() / TICKET_USD;
+  it.each(STAR_PACKS)('Stars pack $id keeps the margin after the 20% affiliate cut', (pack) => {
+    const perStar = packTickets(pack, v('TICKETS_PER_STAR')) / pack.stars;
+    expect(margin(perStar, starIncome, k)).toBeGreaterThanOrEqual(MIN_MARGIN);
+  });
+  it('GRAM keeps the margin', () => {
+    expect(margin(1 - v('TOPUP_FEE_BPS') / 10_000, 1, k)).toBeGreaterThanOrEqual(MIN_MARGIN);
+  });
+});
+
+describe('ads, tasks and free tickets', () => {
+  it('every ad, with the top friends share, keeps the margin', () => {
+    expect(margin(perAd + share(perAd), adIncome, k)).toBeGreaterThanOrEqual(MIN_MARGIN);
+  });
+  it('a week of one ad a day pays for the whole streak', () => {
+    const week = DAILY_REWARDS.reduce((a, b) => a + b, 0);
+    expect(margin(7 * (perAd + share(perAd)) + week, 7 * adIncome, k)).toBeGreaterThanOrEqual(MIN_MARGIN);
+  });
+  it('activating a friend pays for both bonuses', () => {
+    const n = REF_ACTIVATE_ADS;
+    const out = n * (perAd + share(perAd)) + REF_INVITER_BONUS + REF_FRIEND_BONUS;
+    expect(margin(out, n * adIncome, k)).toBeGreaterThanOrEqual(MIN_MARGIN);
+  });
+  it('a task keeps the margin if AdsGram pays at least the assumed amount', () => {
+    const t = v('TICKETS_PER_TASK');
+    expect(margin(t + share(t), TASK_USD_ASSUMED / TICKET_USD, k)).toBeGreaterThanOrEqual(MIN_MARGIN);
+  });
+});
+
+describe('games return less than they take', () => {
+  it('roulette, video poker, mines, plinko, crash, chart, honeypot', () => {
+    expect(36 / 37).toBeLessThan(1);
+    expect(PAYTABLE.full_house).toBe(8); // 8/5 Jacks or Better: 97.3% with perfect play
+    expect(PAYTABLE.flush).toBe(5);
+    for (let mines = 1; mines < 25; mines++)
+      for (let safe = 1; safe <= 25 - mines; safe++) {
+        let fair = 1;
+        for (let i = 0; i < safe; i++) fair *= (25 - i) / (25 - mines - i);
+        expect(minesMultiplier(mines, safe) / 100 / fair).toBeLessThan(1);
+      }
+    const binom = (n: number, r: number) => { let x = 1; for (let i = 0; i < r; i++) x = (x * (n - i)) / (i + 1); return x; };
+    for (const t of Object.values(PLINKO_TABLES)) {
+      const rtp = t.reduce((a, m, i) => a + (binom(12, i) * m) / 100, 0) / 4096;
+      expect(rtp).toBeLessThan(0.97);
+    }
+    expect(MINES_EDGE_BPS).toBeGreaterThan(0);
+    expect(CRASH_EDGE_BPS).toBeGreaterThan(0);
+    expect(CHART_RTP).toBeLessThan(1);
+    expect(HONEYPOT_FEE_BPS).toBeGreaterThan(0);
+  });
+  it('cases and Lucky Buy pay gifts for less than their stake, worst case', () => {
+    expect((CASE_RTP_OURS_BPS / 10_000) * k).toBeLessThanOrEqual(1 - MIN_MARGIN);
+    expect((CASE_RTP_USER_BPS / 10_000) * k + CASE_AUTHOR_BPS / 10_000).toBeLessThanOrEqual(1 - MIN_MARGIN);
+    for (let s = LUCKY_DEFAULTS.minShare; s <= LUCKY_DEFAULTS.maxShare + 1e-9; s += 0.01) {
+      const rtp = luckyChance(s) / s;
+      expect(rtp).toBeLessThan(0.9);
+      expect(rtp * k).toBeLessThanOrEqual(1 - MIN_MARGIN);
+    }
+  });
+});

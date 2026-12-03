@@ -75,9 +75,10 @@ ORDERS_OPEN_AT = "2026-12-01T17:45:00Z"
 # Games: stake per round in tickets. The largest single win is 800x (royal flush).
 GAME_MIN_BET = "10"
 GAME_MAX_BET = "1000"
-# Top-ups: tickets per Telegram Star (a Star nets the bot about $0.013 = 130 tickets),
-# and the share kept on GRAM top-ups in basis points.
-TICKETS_PER_STAR = "100"
+# Top-ups: tickets per Telegram Star, and the share kept on GRAM top-ups in basis points.
+# A Star nets ~$0.0101 after the 20% Telegram affiliate commission (= 101 tickets);
+# 85 keeps >= 11.5% even on the +15% pack. The math: shared/src/economy.ts, tested.
+TICKETS_PER_STAR = "85"
 TOPUP_FEE_BPS = "500"
 # Prize fund guards: GRAM all orders may spend per UTC day, and how far above
 # the quoted floor an order may still buy (basis points; must stay below PRICE_BUFFER_BPS).

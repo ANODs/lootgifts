@@ -5,7 +5,7 @@ describe('daily streak', () => {
   it('pays the week and repeats it', () => {
     expect([1, 2, 3, 4, 5, 6, 7].map(dailyReward)).toEqual([...DAILY_REWARDS]);
     expect(dailyReward(8)).toBe(5);
-    expect(dailyReward(14)).toBe(50);
+    expect(dailyReward(14)).toBe(40);
   });
   it('costs less than one cautious-CPM view a day', () => {
     const perDay = DAILY_REWARDS.reduce((a, b) => a + b, 0) / 7;
@@ -29,11 +29,8 @@ describe('friends', () => {
     expect(refShareMilli(10, 2500)).toBe(2500);
     expect(refShareMilli(50, 1500)).toBe(7500);
   });
-  it('never pays more than the ads it took', () => {
-    // Activation bonus vs. 5 views at a $3 CPM (30 tickets each) minus what the views pay the friend.
-    expect(REF_INVITER_BONUS + REF_FRIEND_BONUS).toBeLessThanOrEqual(5 * 30);
-    // Top-tier view: 10 to the player + 25% share, under the cautious CPM.
-    expect(10 + refShareMilli(10, 2500) / 1000).toBeLessThan(30);
+  it('pays bonuses of 100 and 50 (margins: economy.test.ts)', () => {
+    expect([REF_INVITER_BONUS, REF_FRIEND_BONUS]).toEqual([100, 50]);
   });
   it('parses only ref_<id>', () => {
     expect(parseRef('ref_123')).toBe(123);

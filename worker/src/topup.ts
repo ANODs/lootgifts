@@ -11,7 +11,7 @@ import { botCall, notify } from './telegram';
 const MIN_GRAM = 0.5;
 
 export function ticketsPerStar(env: Env) {
-  return int(env.TICKETS_PER_STAR, 100);
+  return int(env.TICKETS_PER_STAR, 85);
 }
 
 async function snapshot(env: Env): Promise<Snapshot | null> {

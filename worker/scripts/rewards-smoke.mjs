@@ -56,10 +56,14 @@ const ti = await login(inviter);
 let r = await call('/api/rewards', { auth: ti });
 check('rewards status', r.status === 200 && r.data.daily.day === 1 && !r.data.daily.claimedToday && r.data.daily.next === 5, JSON.stringify(r.data.daily));
 check('invite link', /\?start=ref_\d+$/.test(r.data.ref.link), r.data.ref.link);
+check('daily locked before an ad', !r.data.daily.unlocked);
+r = await call('/api/daily/claim', { method: 'POST', auth: ti });
+check('claim refused while locked', r.status === 409 && r.data.error === 'locked', JSON.stringify(r.data));
+await watchAd(ti);
 const b0 = await balance(ti);
 r = await call('/api/daily/claim', { method: 'POST', auth: ti });
 check('daily claim pays 5', r.status === 200 && r.data.reward === 5 && r.data.balance === b0 + 5, JSON.stringify(r.data));
-check('daily now claimed, next day 2 pays 8', r.data.daily.claimedToday && r.data.daily.day === 2 && r.data.daily.next === 8);
+check('daily now claimed, next day 2 pays 7', r.data.daily.claimedToday && r.data.daily.day === 2 && r.data.daily.next === 7);
 r = await call('/api/daily/claim', { method: 'POST', auth: ti });
 check('second claim refused', r.status === 409 && r.data.error === 'claimed', JSON.stringify(r.data));
 check('balance unchanged', (await balance(ti)) === b0 + 5);
@@ -90,26 +94,26 @@ if (process.env.WEBHOOK_SECRET) {
   check('bot-link friend attached', (await call('/api/rewards', { auth: ti })).data.ref.invited === 2);
 }
 
-// --- Activation at the 5th ad ---
+// --- Activation at the 10th ad ---
 const fb0 = await balance(tf);
 const ib0 = await balance(ti);
-for (let i = 0; i < 4; i++) await watchAd(tf);
+for (let i = 0; i < 9; i++) await watchAd(tf);
 r = await call('/api/rewards', { auth: ti });
-check('4 ads: not active yet', r.data.ref.active === 0 && r.data.ref.friends.find((f) => f.name === 'Friend')?.ads === 4);
-// 10% of 4 × 10 tickets = 4 tickets accrued
-check('share accrues before activation', r.data.ref.pending === 4, `pending ${r.data.ref.pending}`);
+check('9 ads: not active yet', r.data.ref.active === 0 && r.data.ref.friends.find((f) => f.name === 'Friend')?.ads === 9);
+// 10% of 9 × 10 tickets = 9 tickets accrued
+check('share accrues before activation', r.data.ref.pending === 9, `pending ${r.data.ref.pending}`);
 await watchAd(tf);
 r = await call('/api/rewards', { auth: ti });
-check('5th ad activates', r.data.ref.active === 1, JSON.stringify({ ...r.data.ref, friends: r.data.ref.friends }));
+check('10th ad activates', r.data.ref.active === 1, JSON.stringify({ ...r.data.ref, friends: r.data.ref.friends }));
 check('inviter got +100 on the balance', (await balance(ti)) === ib0 + 100, `${(await balance(ti)) - ib0}`);
-check('friend got 5×10 + 50', (await balance(tf)) === fb0 + 50 + 50, `${(await balance(tf)) - fb0}`);
-check('pending is 10% of 50', r.data.ref.pending === 5, `pending ${r.data.ref.pending}`);
-check('earned counts bonus + share', r.data.ref.earned === 105, `earned ${r.data.ref.earned}`);
+check('friend got 10×10 + 50', (await balance(tf)) === fb0 + 100 + 50, `${(await balance(tf)) - fb0}`);
+check('pending is 10% of 100', r.data.ref.pending === 10, `pending ${r.data.ref.pending}`);
+check('earned counts bonus + share', r.data.ref.earned === 110, `earned ${r.data.ref.earned}`);
 
 // --- Collect ---
 const ib1 = await balance(ti);
 r = await call('/api/ref/claim', { method: 'POST', auth: ti });
-check('claim pays pending', r.status === 200 && r.data.amount === 5 && r.data.balance === ib1 + 5, JSON.stringify(r.data));
+check('claim pays pending', r.status === 200 && r.data.amount === 10 && r.data.balance === ib1 + 10, JSON.stringify(r.data));
 r = await call('/api/ref/claim', { method: 'POST', auth: ti });
 check('empty claim refused', r.status === 409 && r.data.error === 'empty', JSON.stringify(r.data));
 

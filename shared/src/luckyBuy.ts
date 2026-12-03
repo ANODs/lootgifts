@@ -4,7 +4,11 @@
 //
 //   p(share) = maxChance * (share / maxShare) ^ exponent
 //
-// With the defaults: 90% of the price -> 75% chance, 50% -> 38.2%, 10% -> 6.0%.
+// With the defaults: 90% of the price -> 80% chance, 50% -> 43.2%, 10% -> 8.0%:
+// close enough to "pay half, get about half a chance" to feel fair, and the
+// return in tickets is 77–89%. The gift's ticket price already carries the
+// 15% buffer, so the house pays at most 0.89 × 0.913 = 81% of the stake in
+// the worst case (shared/src/economy.ts) and keeps 19% or more.
 
 export interface LuckyParams {
   /** Smallest share of the price a player may pay (0..1). */
@@ -20,8 +24,8 @@ export interface LuckyParams {
 export const LUCKY_DEFAULTS: LuckyParams = {
   minShare: 0.05,
   maxShare: 0.9,
-  maxChance: 0.75,
-  exponent: 1.15,
+  maxChance: 0.8,
+  exponent: 1.05,
 };
 
 /** Rolls are drawn uniformly from [0, ROLL_SPACE). */

@@ -140,7 +140,7 @@ function LuckyBuy({ item, balance }: { item: MarketItem; balance: number }) {
           <div className="num font-display mt-1 text-xl font-bold text-win">
             {q ? (q.chance * 100).toFixed(q.chance < 0.1 ? 2 : 1) : '—'}%
           </div>
-          <div className="num text-[12px] text-muted">максимум 75%</div>
+          <div className="num text-[12px] text-muted">максимум {Math.round(LUCKY_DEFAULTS.maxChance * 100)}%</div>
         </div>
       </div>
 

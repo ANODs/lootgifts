@@ -71,19 +71,19 @@ describe('session tokens', () => {
 });
 
 describe('lucky buy curve', () => {
-  it('gives 75% at 90% of the price', () => {
-    expect(luckyChance(0.9)).toBeCloseTo(0.75, 10);
+  it('gives 80% at 90% of the price', () => {
+    expect(luckyChance(0.9)).toBeCloseTo(0.8, 10);
   });
 
   it('matches the planned table', () => {
-    expect(luckyChance(0.5)).toBeCloseTo(0.382, 3);
-    expect(luckyChance(0.25)).toBeCloseTo(0.172, 3);
-    expect(luckyChance(0.1)).toBeCloseTo(0.06, 3);
+    expect(luckyChance(0.5)).toBeCloseTo(0.4316, 3);
+    expect(luckyChance(0.25)).toBeCloseTo(0.2084, 3);
+    expect(luckyChance(0.1)).toBeCloseTo(0.0796, 3);
   });
 
   it('never pays the player back more than they put in on average', () => {
     for (let share = 0.05; share <= 0.9; share += 0.01) {
-      expect(luckyChance(share) / share).toBeLessThan(0.84);
+      expect(luckyChance(share) / share).toBeLessThan(0.9);
     }
   });
 
@@ -100,7 +100,7 @@ describe('lucky buy curve', () => {
     expect(luckyStakeBounds(1000)).toEqual({ min: 50, max: 900 });
     expect(luckyQuote(1000, 49)).toBeNull();
     expect(luckyQuote(1000, 901)).toBeNull();
-    expect(luckyQuote(1000, 900)?.chanceRoll).toBe(750_000);
+    expect(luckyQuote(1000, 900)?.chanceRoll).toBe(800_000);
   });
 
   it('rounds the chance down', () => {
@@ -123,6 +123,12 @@ describe('pricing', () => {
     // 5.49 GRAM * $0.958751 = $5.2635..., +15% = $6.0530..., / $0.0001 = 60531 tickets (ceil)
     const t = priceInTickets(toMicros('5.49'), toMicros('0.958751'), { ticketUsdMicros: 100, bufferBps: 1500 });
     expect(t).toBe(60_531);
+  });
+
+  it('adds the sending fee before the buffer', () => {
+    // (5.49 + 0.45) GRAM * $0.958751 = $5.69498…, +15% = $6.54923…, / $0.0001 = 65493 tickets (ceil)
+    const t = priceInTickets(toMicros('5.49'), toMicros('0.958751'), { ticketUsdMicros: 100, bufferBps: 1500 }, toMicros('0.45'));
+    expect(t).toBe(65_493);
   });
 
   it('returns 0 for missing inputs', () => {

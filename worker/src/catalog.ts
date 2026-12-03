@@ -42,7 +42,7 @@ export function toItem(s: Snapshot, i: Snapshot['items'][number], env: Env): Mar
     name: i.name,
     image: giftThumb(i.slug),
     floorGram: i.floor,
-    priceTickets: priceInTickets(toMicros(i.floor), toMicros(s.gramUsd), pricing(env)),
+    priceTickets: priceInTickets(toMicros(i.floor), toMicros(s.gramUsd), pricing(env), toMicros(s.withdrawalFee ?? '0.45')),
     supply: i.supply,
     isNew: i.isNew,
   };

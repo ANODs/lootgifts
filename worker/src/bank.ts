@@ -49,6 +49,7 @@ import {
 } from '@lootgifts/shared/cases';
 import { toMicros } from '@lootgifts/shared/pricing';
 import {
+  DAILY_NEEDS_ADS,
   dailyReward,
   parseRef,
   REF_ACTIVATE_ADS,
@@ -68,7 +69,7 @@ import { notify } from './telegram';
 
 export class OrderError extends Error {
   constructor(
-    public code: 'not_found' | 'out_of_stock' | 'daily_limit' | 'no_funds' | 'bad_stake' | 'no_user' | 'claimed' | 'empty',
+    public code: 'not_found' | 'out_of_stock' | 'daily_limit' | 'no_funds' | 'bad_stake' | 'no_user' | 'claimed' | 'empty' | 'locked',
     message: string,
   ) {
     super(message);
@@ -575,13 +576,23 @@ export class Bank extends DurableObject<Env> {
     const claimedToday = r?.last_day === today;
     const continues = claimedToday || r?.last_day === utcDay(nowSec - 86_400);
     const day = r && continues ? Number(r.streak) + 1 : 1;
-    return { day, claimedToday, next: dailyReward(day), resetsIn: 86_400 - (nowSec % 86_400) };
+    const adsToday = this.adRow(userId, nowSec).views;
+    return {
+      day,
+      claimedToday,
+      unlocked: adsToday >= DAILY_NEEDS_ADS,
+      adsToday,
+      next: dailyReward(day),
+      resetsIn: 86_400 - (nowSec % 86_400),
+    };
   }
 
   dailyClaim(userId: number, nowSec = Math.floor(Date.now() / 1000)): Placed<{ balance: number; reward: number; daily: DailyStatus }> {
     if (!this.userRow(userId)) return { ok: false, code: 'no_user', message: 'Войдите заново.' };
     const st = this.dailyStatus(userId, nowSec);
     if (st.claimedToday) return { ok: false, code: 'claimed', message: 'Сегодняшний бонус уже получен. Возвращайтесь завтра.' };
+    // Each day's bonus is backed by at least one paid ad view.
+    if (!st.unlocked) return { ok: false, code: 'locked', message: 'Посмотрите один ролик сегодня — и бонус ваш.' };
     const today = utcDay(nowSec);
     const r = this.ctx.storage.transactionSync(() => {
       this.sql.exec(

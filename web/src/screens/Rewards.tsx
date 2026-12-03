@@ -65,7 +65,15 @@ function Streak({ daily, onClaimed, reload }: { daily: DailyStatus; onClaimed: (
   // Days claimed in a row so far (the next claim is day `day`).
   const streak = daily.day - 1;
 
+  const locked = !daily.claimedToday && !daily.unlocked;
+
   async function claim() {
+    if (locked) {
+      // The ad card sits at the top of this tab.
+      haptic.select();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
     if (busy || daily.claimedToday) return;
     setBusy(true);
     setNote(null);
@@ -146,9 +154,19 @@ function Streak({ daily, onClaimed, reload }: { daily: DailyStatus; onClaimed: (
         type="button"
         onClick={claim}
         disabled={busy || daily.claimedToday}
-        className="press font-display relative flex h-13 items-center justify-center gap-2 rounded-2xl bg-ticket text-[15px] font-bold text-ticket-ink shadow-[0_8px_22px_-10px_#ffc547] disabled:bg-panel-2 disabled:text-muted disabled:shadow-none"
+        className={`press font-display relative flex h-13 items-center justify-center gap-2 rounded-2xl text-[15px] font-bold disabled:bg-panel-2 disabled:text-muted disabled:shadow-none ${
+          locked ? 'border border-dashed border-ticket/60 bg-black/30 text-ticket' : 'bg-ticket text-ticket-ink shadow-[0_8px_22px_-10px_#ffc547]'
+        }`}
       >
-        {daily.claimedToday ? (
+        {locked ? (
+          <>
+            <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+              <rect x="5" y="11" width="14" height="9" rx="2" />
+              <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+            </svg>
+            Посмотрите 1 ролик — и +{daily.next} ваши
+          </>
+        ) : daily.claimedToday ? (
           <>
             Следующий через <span className="num">{clock(left)}</span>
           </>
@@ -171,7 +189,7 @@ function Streak({ daily, onClaimed, reload }: { daily: DailyStatus; onClaimed: (
       <p className="-mt-1 text-[12px] leading-relaxed text-fg/55">
         {daily.claimedToday
           ? `Завтра — +${daily.next}. Пропустите день — серия начнётся заново.`
-          : 'Заходите каждый день: награда растёт до 50 на седьмой день. Пропуск — серия с начала.'}
+          : `Заходите каждый день и смотрите хотя бы один ролик: награда растёт до ${DAILY_REWARDS[DAILY_REWARDS.length - 1]} на седьмой день. Пропуск — серия с начала.`}
       </p>
       {note && (
         <p className="text-[13px] text-fg" role="status">
