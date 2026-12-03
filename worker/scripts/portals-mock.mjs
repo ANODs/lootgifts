@@ -5,7 +5,19 @@ import http from 'node:http';
 
 const port = Number(process.argv[2] ?? 8899);
 const COLLECTION = { id: 'c0ffee00-0000-4000-8000-000000000001', short_name: 'lolpop', name: 'Lol Pop' };
-let balance = 20; // GRAM
+// MOCK_RICH=1: a big fund and a few more real collections (their pictures load), to look at the app.
+const RICH = process.env.MOCK_RICH === '1';
+const EXTRA = RICH
+  ? [
+      ['c0ffee00-0000-4000-8000-000000000002', 'santahat', 'Santa Hat', '9.80'],
+      ['c0ffee00-0000-4000-8000-000000000003', 'snowglobe', 'Snow Globe', '14.20'],
+      ['c0ffee00-0000-4000-8000-000000000004', 'jollychimp', 'Jolly Chimp', '22.00'],
+      ['c0ffee00-0000-4000-8000-000000000005', 'icecream', 'Ice Cream', '6.10'],
+      ['c0ffee00-0000-4000-8000-000000000006', 'plushpepe', 'Plush Pepe', '4800'],
+      ['c0ffee00-0000-4000-8000-000000000007', 'lootbag', 'Loot Bag', '310'],
+    ].map(([id, short_name, name, floor_price]) => ({ id, short_name, name, floor_price }))
+  : [];
+let balance = RICH ? 1_000_000 : 20; // GRAM
 const listings = [
   // The cheapest one is still locked for transfer and must be skipped.
   { id: 'nft-locked', price: '5.40', unlocks_at: '2099-01-01T00:00:00Z', external_collection_number: 1 },
@@ -37,13 +49,14 @@ http
     if (p === '/users/wallets/') return send(res, 200, { balance: String(balance), frozen_funds: '0' });
     if (p === '/collections/preview')
       return send(res, 200, {
-        collections: [{ ...COLLECTION, floor_price: '5.49', supply: '1000', day_volume: '1', is_new: false, is_premarket: false }],
+        collections: [{ ...COLLECTION, floor_price: '5.49' }, ...EXTRA].map((c) => ({ ...c, supply: '1000', day_volume: '1', is_new: false, is_premarket: false })),
       });
     if (p === '/nfts/search') {
       const max = Number(url.searchParams.get('max_price') ?? 1e9);
-      const results = listings
+      const extra = EXTRA.find((c) => c.id === url.searchParams.get('collection_id'));
+      const results = (extra ? [{ id: `nft-${extra.short_name}`, price: extra.floor_price, external_collection_number: 7 }] : listings)
         .filter((l) => !owned.has(l.id) && Number(l.price) <= max)
-        .map((l) => ({ ...l, name: COLLECTION.name, status: 'listed', collection_id: COLLECTION.id }));
+        .map((l) => ({ ...l, name: (extra ?? COLLECTION).name, status: 'listed', collection_id: (extra ?? COLLECTION).id }));
       return send(res, 200, { results, total_count: 0 });
     }
     if (p === '/nfts' && req.method === 'POST') {

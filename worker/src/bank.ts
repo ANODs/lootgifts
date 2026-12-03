@@ -12,6 +12,7 @@ import type {
   MarketResponse,
   OrderStatus,
   CaseCard,
+  CaseDrop,
   CaseItemView,
   CaseOpenResponse,
   CasesResponse,
@@ -982,7 +983,29 @@ export class Bank extends DurableObject<Env> {
       .toArray()
       .map(card);
     const mine = this.sql.exec(`SELECT * FROM cases WHERE author_id = ? AND status = 'active' ORDER BY created_at DESC`, userId).toArray().map(card);
-    return { ours, popular, mine };
+    return { ours, popular, mine, drops: this.caseDrops(s) };
+  }
+
+  /** The latest openings by anyone, best prizes kept longer: the last 24, at most a day old. */
+  private caseDrops(s: Snapshot | null): CaseDrop[] {
+    const rows = this.sql
+      .exec(
+        `SELECT o.id, o.case_id, o.item, o.ts, u.first_name, c.name AS case_name, c.items, c.author_id, c.status, c.opens
+         FROM case_opens o JOIN users u ON u.id = o.user_id JOIN cases c ON c.id = o.case_id
+         WHERE o.ts > ? ORDER BY o.id DESC LIMIT 24`,
+        Math.floor(Date.now() / 1000) - 86_400,
+      )
+      .toArray();
+    const cards = new Map<string, CaseCard>();
+    return rows.map((r) => {
+      const cid = String(r.case_id);
+      let c = cards.get(cid);
+      if (!c) {
+        c = this.caseCard({ ...r, id: cid, name: r.case_name }, s);
+        cards.set(cid, c);
+      }
+      return { id: Number(r.id), player: String(r.first_name ?? 'Игрок'), caseId: cid, caseName: c.name, item: c.items[Number(r.item)], ts: Number(r.ts) };
+    });
   }
 
   getCase(id: string): CaseCard | null {

@@ -238,10 +238,21 @@ export interface CaseCard {
   items: CaseItemView[];
 }
 
+/** Someone just opened a case and got this. */
+export interface CaseDrop {
+  id: number;
+  player: string;
+  caseId: string;
+  caseName: string;
+  item: CaseItemView;
+  ts: number;
+}
+
 export interface CasesResponse {
   ours: CaseCard[];
   popular: CaseCard[];
   mine: CaseCard[];
+  drops: CaseDrop[];
 }
 
 export interface CaseOpenResponse {

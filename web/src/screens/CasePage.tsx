@@ -9,29 +9,23 @@ import { api, ApiError, newKey } from '../api';
 import { play } from '../sound';
 import { credit } from '../Topup';
 import { getState, setState, useStore } from '../store';
+import { rarity, themeOf } from '../caseStyle';
 import { haptic } from '../tg';
 import { Pill, TicketIcon, Tickets } from '../ui';
-import { CaseArt } from './Cases';
+import { GiftSpill } from './Cases';
 
 const TILE = 92; // px including the gap
 const COUNT = 48;
 const WIN_AT = 40;
 const SPIN_MS = 5200;
 
-function rarity(it: CaseItemView) {
-  if (it.chance <= 10_000) return '#ff5c7a'; // ≤1%
-  if (it.chance <= 50_000) return '#c48bff'; // ≤5%
-  if (it.chance <= 200_000) return '#6aa8ff'; // ≤20%
-  return '#5b5172';
-}
-
 function Prize({ it, big = false }: { it: CaseItemView; big?: boolean }) {
-  const s = big ? 'size-20' : 'size-14';
+  const s = big ? 'size-24' : 'size-14';
   return it.kind === 'gift' && it.image ? (
     <img src={it.image} alt="" className={`${s} object-contain drop-shadow-[0_4px_8px_#0008]`} />
   ) : (
     <span className={`${s} flex items-center justify-center text-ticket`}>
-      <TicketIcon className={big ? 'size-14' : 'size-10'} />
+      <TicketIcon className={big ? 'size-16' : 'size-10'} />
     </span>
   );
 }
@@ -48,7 +42,7 @@ function buildStrip(items: CaseItemView[], winner: number): number[] {
   return Array.from({ length: COUNT }, (_, i) => (i === WIN_AT ? winner : Math.random() < 0.18 ? items.length - 1 - (i % Math.min(3, items.length)) : pick()));
 }
 
-function Strip({ c, result, onDone }: { c: CaseCard; result: CaseOpenResponse | null; onDone: () => void }) {
+function Strip({ c, result, won, onDone }: { c: CaseCard; result: CaseOpenResponse | null; won: boolean; onDone: () => void }) {
   const box = useRef<HTMLDivElement>(null);
   const inner = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(320);
@@ -107,7 +101,7 @@ function Strip({ c, result, onDone }: { c: CaseCard; result: CaseOpenResponse | 
   }, [result, width]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <div ref={box} className="relative h-[120px] overflow-hidden rounded-card border border-line bg-panel">
+    <div ref={box} className="relative h-[124px] overflow-hidden rounded-[22px] border border-line bg-[linear-gradient(180deg,#1f1830,#151020)]">
       <div
         ref={inner}
         className="absolute inset-y-3 left-0 flex gap-2"
@@ -121,17 +115,69 @@ function Strip({ c, result, onDone }: { c: CaseCard; result: CaseOpenResponse | 
           return (
             <div
               key={i}
-              className="flex w-[84px] shrink-0 flex-col items-center justify-center rounded-2xl bg-panel-2"
-              style={{ boxShadow: `inset 0 -3px 0 ${rarity(it)}` }}
+              className={`flex w-[84px] shrink-0 flex-col items-center justify-center rounded-2xl border transition-transform duration-300 ${won && i === WIN_AT ? 'pop scale-110' : ''}`}
+              style={{
+                borderColor: `${rarity(it).color}55`,
+                background: `radial-gradient(circle at 50% 40%, ${rarity(it).color}40, ${rarity(it).deep}66 55%, #1c1727 100%)`,
+                boxShadow: won && i === WIN_AT ? `0 0 26px ${rarity(it).color}` : `inset 0 -3px 0 ${rarity(it).color}`,
+              }}
             >
               <Prize it={it} />
             </div>
           );
         })}
       </div>
-      <div className="pointer-events-none absolute inset-y-0 left-1/2 w-[3px] -translate-x-1/2 bg-ticket shadow-[0_0_14px_#ffc547]" />
-      <div className="pointer-events-none absolute inset-y-0 left-0 w-10 bg-gradient-to-r from-panel to-transparent" />
-      <div className="pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-panel to-transparent" />
+      <div className="pointer-events-none absolute inset-y-0 left-1/2 w-[3px] -translate-x-1/2 bg-ticket shadow-[0_0_16px_#ffc547]" />
+      <div className="pointer-events-none absolute left-1/2 top-0 -translate-x-1/2 border-x-[9px] border-t-[11px] border-x-transparent border-t-ticket" />
+      <div className="pointer-events-none absolute bottom-0 left-1/2 -translate-x-1/2 border-x-[9px] border-b-[11px] border-x-transparent border-b-ticket" />
+      <div className="pointer-events-none absolute inset-y-0 left-0 w-14 bg-gradient-to-r from-[#151020] to-transparent" />
+      <div className="pointer-events-none absolute inset-y-0 right-0 w-14 bg-gradient-to-l from-[#151020] to-transparent" />
+    </div>
+  );
+}
+
+const CONFETTI = ['#ffc547', '#ff5c9a', '#4be3a0', '#6aa8ff', '#b07bff', '#fff'];
+
+/** The prize, big, over slow rays; confetti when it is worth more than the case. */
+function Reveal({ result }: { result: CaseOpenResponse }) {
+  const r = rarity(result.item);
+  const big = result.item.kind === 'gift' || result.item.value >= result.price;
+  const bits = useMemo(
+    () =>
+      big
+        ? Array.from({ length: 36 }, (_, i) => {
+            const a = (i / 36) * Math.PI * 2 + Math.random() * 0.3;
+            const d = 90 + Math.random() * 110;
+            return { dx: `${Math.cos(a) * d}px`, dy: `${Math.sin(a) * d - 30}px`, rot: `${Math.random() * 720 - 360}deg`, color: CONFETTI[i % CONFETTI.length], delay: Math.random() * 120 };
+          })
+        : [],
+    [big],
+  );
+  return (
+    <div
+      className="relative flex flex-col items-center overflow-hidden rounded-[22px] border px-4 pb-4 pt-5 text-center"
+      style={{ borderColor: `${r.color}66`, background: `radial-gradient(90% 80% at 50% 30%, ${r.deep}, #1c1727 75%)`, animation: 'fade 200ms ease' }}
+    >
+      <div className="rays pointer-events-none absolute left-1/2 top-[70px] size-[340px] -translate-x-1/2 -translate-y-1/2" style={{ ['--ray' as string]: r.color }} />
+      {bits.map((b, i) => (
+        <span
+          key={i}
+          className="confetti"
+          style={{ ['--dx' as string]: b.dx, ['--dy' as string]: b.dy, ['--rot' as string]: b.rot, background: b.color, animationDelay: `${b.delay}ms` }}
+        />
+      ))}
+      <div className="pop relative" style={{ filter: `drop-shadow(0 10px 24px ${r.color}88)` }}>
+        <Prize it={result.item} big />
+      </div>
+      <div className="relative mt-2 text-[11px] font-extrabold uppercase tracking-[0.14em]" style={{ color: r.color }}>
+        {r.label}
+      </div>
+      <div className={`font-display relative mt-0.5 text-[20px] font-bold ${big ? 'text-win' : 'text-fg'}`}>
+        {result.item.kind === 'gift' ? result.item.name : `+${formatTickets(result.item.value)} билетов`}
+      </div>
+      <div className="relative mt-1 text-[12.5px] text-fg/65">
+        {result.item.kind === 'gift' ? 'Покупаем подарок на Portals — придёт вам в Telegram, статус в профиле.' : 'Уже на балансе.'}
+      </div>
     </div>
   );
 }
@@ -190,39 +236,41 @@ export function CasePage({ id }: { id: string }) {
   }
 
   if (!c) return <div className="h-64 animate-pulse rounded-card bg-panel">{error && <p className="p-4 text-sm text-hot">{error}</p>}</div>;
+  const theme = themeOf(c);
   const sorted = [...c.items].map((it, i) => ({ it, i })).sort((a, b) => a.it.chance - b.it.chance);
   const mine = c.author?.id === me?.id;
 
   return (
     <div className="flex flex-col gap-4">
-      <section className="flex items-center gap-4 rounded-card border border-line bg-[radial-gradient(120%_100%_at_0%_0%,#3a2a0a,#1c1727_70%)] p-4">
-        <CaseArt c={c} size={84} />
-        <div className="min-w-0">
-          <div className="text-[13px] text-muted">{c.author ? `Кейс игрока ${c.author.name}` : 'Кейс Loot Gifts'}</div>
-          <Tickets n={c.price} className="font-display mt-1 text-2xl" />
-          <div className="num text-[12px] text-muted">
-            Отдача {(c.rtp / 100).toFixed(0)}% · открыт {c.opens.toLocaleString('ru-RU')} раз
+      <section
+        className="shine relative h-[190px] overflow-hidden rounded-[24px] border"
+        style={{
+          background: `radial-gradient(130% 150% at 100% 0%, ${theme.from} 0%, ${theme.to} 62%), #160f22`,
+          borderColor: `${theme.accent}40`,
+          boxShadow: `0 18px 40px -20px ${theme.accent}`,
+        }}
+      >
+        <GiftSpill c={c} height={190} />
+        <div className="relative z-[1] flex h-full max-w-[60%] flex-col justify-between p-5">
+          <div>
+            <div className="font-mono text-[10px] font-bold uppercase tracking-[0.14em]" style={{ color: theme.accent }}>
+              {c.author ? `Кейс · ${c.author.name}` : 'Кейс Loot Gifts'}
+            </div>
+            <div className="font-display mt-1 text-[26px] font-bold leading-tight">{c.name}</div>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Tickets n={c.price} className="font-display text-[24px]" />
+            <div className="num text-[11.5px] font-bold text-fg/60">
+              Отдача {(c.rtp / 100).toFixed(0)}% · {c.opens.toLocaleString('ru-RU')} откр.
+            </div>
           </div>
         </div>
       </section>
 
-      <Strip c={c} result={result} onDone={done} />
+      <Strip c={c} result={result} won={revealed} onDone={done} />
 
       <div className="min-h-[64px]" role="status" aria-live="polite">
-        {revealed && result && (
-          <div
-            className={`flex items-center gap-3 rounded-2xl p-3 ${result.item.value >= result.price ? 'bg-win/12' : 'bg-panel'}`}
-            style={{ animation: 'fade 200ms ease' }}
-          >
-            <Prize it={result.item} />
-            <div className="min-w-0">
-              <div className={`font-bold ${result.item.value >= result.price ? 'text-win' : 'text-fg'}`}>{result.item.kind === 'gift' ? `${result.item.name}!` : `+${formatTickets(result.item.value)} билетов`}</div>
-              <div className="text-[12.5px] text-muted">
-                {result.item.kind === 'gift' ? 'Покупаем подарок на Portals — придёт вам в Telegram, статус в профиле.' : 'Уже на балансе.'}
-              </div>
-            </div>
-          </div>
-        )}
+        {revealed && result && <Reveal result={result} />}
       </div>
 
       {error && <p className="text-sm text-hot">{error}</p>}
@@ -239,12 +287,23 @@ export function CasePage({ id }: { id: string }) {
         <div className="eyebrow px-1">Что внутри</div>
         <ul className="grid grid-cols-2 gap-2">
           {sorted.map(({ it, i }) => (
-            <li key={i} className="flex items-center gap-2 rounded-2xl bg-panel p-2" style={{ boxShadow: `inset 3px 0 0 ${rarity(it)}` }}>
-              <Prize it={it} />
-              <div className="min-w-0">
-                <div className="truncate text-[13px] font-bold">{it.name}</div>
-                <div className="num text-[12px] text-muted">{fmtChance(it.chance)}</div>
-                {it.kind === 'gift' && <Tickets n={it.value} className="text-[12px] text-muted" />}
+            <li
+              key={i}
+              className="relative flex flex-col items-center gap-1 overflow-hidden rounded-2xl border p-2.5 pt-3 text-center"
+              style={{ borderColor: `${rarity(it).color}40`, background: `radial-gradient(120% 90% at 50% 0%, ${rarity(it).deep}cc, #1c1727 75%)` }}
+            >
+              <span className="num absolute right-2 top-2 rounded-full bg-black/40 px-1.5 py-0.5 text-[10px] font-extrabold" style={{ color: rarity(it).color }}>
+                {fmtChance(it.chance)}
+              </span>
+              <span className="flex size-16 items-center justify-center" style={{ filter: `drop-shadow(0 6px 14px ${rarity(it).color}55)` }}>
+                <Prize it={it} />
+              </span>
+              <div className="w-full truncate text-[12.5px] font-bold">{it.kind === 'gift' ? it.name : `${formatTickets(it.value)} билетов`}</div>
+              <div className="flex items-center gap-1.5 text-[11px]">
+                <span className="font-bold" style={{ color: rarity(it).color }}>
+                  {rarity(it).label}
+                </span>
+                {it.kind === 'gift' && <Tickets n={it.value} className="text-fg/55" />}
               </div>
             </li>
           ))}
