@@ -1,7 +1,10 @@
 import type { Bank } from './bank';
+import type { Honeypot, RouletteTable } from './live';
 
 export interface Env {
   BANK: DurableObjectNamespace<Bank>;
+  ROULETTE: DurableObjectNamespace<RouletteTable>;
+  HONEYPOT: DurableObjectNamespace<Honeypot>;
 
   BOT_USERNAME: string;
   WEB_URL: string;
@@ -48,6 +51,14 @@ export function int(value: string | null | undefined, fallback: number): number 
   if (value === null || value === undefined || value.trim() === '') return fallback;
   const n = Number(value);
   return Number.isFinite(n) ? Math.trunc(n) : fallback;
+}
+
+export function roulette(env: Env) {
+  return env.ROULETTE.get(env.ROULETTE.idFromName('main'));
+}
+
+export function honeypot(env: Env) {
+  return env.HONEYPOT.get(env.HONEYPOT.idFromName('main'));
 }
 
 export function bank(env: Env) {

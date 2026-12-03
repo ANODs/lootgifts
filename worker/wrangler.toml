@@ -8,9 +8,22 @@ compatibility_date = "2025-09-01"
 name = "BANK"
 class_name = "Bank"
 
+# Live tables shared by everyone online: one object per game.
+[[durable_objects.bindings]]
+name = "ROULETTE"
+class_name = "RouletteTable"
+
+[[durable_objects.bindings]]
+name = "HONEYPOT"
+class_name = "Honeypot"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Bank"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["RouletteTable", "Honeypot"]
 
 # Refresh marketplace prices every 10 minutes.
 [triggers]

@@ -2,10 +2,13 @@ import { useState } from 'react';
 import { haptic } from '../tg';
 import { BalanceStub, Pill, Screen } from '../ui';
 import { Fairness } from './Fairness';
+import { Honeypot } from './Honeypot';
 import { Poker } from './Poker';
 import { Roulette } from './Roulette';
 
-type Playable = 'roulette' | 'poker';
+type Playable = 'roulette' | 'honeypot' | 'poker';
+
+const TITLES: Record<Playable, string> = { roulette: 'Рулетка', honeypot: 'Honeypot', poker: 'Видеопокер' };
 
 interface Mode {
   id?: Playable;
@@ -20,7 +23,8 @@ interface Mode {
 }
 
 const MODES: Mode[] = [
-  { id: 'roulette', name: 'Рулетка', pitch: 'Европейская, одно зеро. Цвет, дюжина или число.', rtp: '97,3%', kind: 'Соло', felt: ['#0f5a3c', '#0a3a28'], glyph: '◉' },
+  { id: 'roulette', name: 'Рулетка', pitch: 'Общий стол: красное ×2, чёрное ×2, зелёное ×14.', rtp: '93,3%', kind: 'Живой стол', felt: ['#0f5a3c', '#0a3a28'], glyph: '◉' },
+  { id: 'honeypot', name: 'Honeypot', pitch: 'Все вкладывают в один банк. Чем больше вклад, тем выше шанс забрать всё.', rtp: 'комиссия 5%', kind: 'PvP', felt: ['#6a4a0a', '#3b2806'], glyph: '⬢' },
   { id: 'poker', name: 'Видеопокер', pitch: 'Jacks or Better. Пять карт, один обмен.', rtp: '97,3%', kind: 'Соло', felt: ['#1c3f8a', '#132a5c'], glyph: '♠' },
   { name: 'Мины', pitch: 'Открывай клетки, забирай множитель до взрыва.', rtp: '96%', kind: 'Соло', felt: ['#5a1f4a', '#3b1431'], glyph: '✦' },
   { name: 'Плинко', pitch: 'Шарик падает по пинам в лунку с множителем.', rtp: '96%', kind: 'Соло', felt: ['#6a3a0e', '#452607'], glyph: '●' },
@@ -39,9 +43,15 @@ export function Games() {
 
   if (game) {
     return (
-      <Screen title={game === 'roulette' ? 'Рулетка' : 'Видеопокер'} right={fairButton}>
+      <Screen title={TITLES[game]} right={game === 'poker' ? fairButton : undefined}>
         <BalanceStub />
-        {game === 'roulette' ? <Roulette onBack={() => setGame(null)} /> : <Poker onBack={() => setGame(null)} />}
+        {game === 'roulette' ? (
+          <Roulette onBack={() => setGame(null)} />
+        ) : game === 'honeypot' ? (
+          <Honeypot onBack={() => setGame(null)} />
+        ) : (
+          <Poker onBack={() => setGame(null)} />
+        )}
         <Fairness open={fair} onClose={() => setFair(false)} />
       </Screen>
     );

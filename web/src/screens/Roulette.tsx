@@ -1,173 +1,121 @@
-import { useMemo, useRef, useState } from 'react';
-import { betLabel, colorOf, WHEEL, type RouletteBet, type RouletteBetType } from '@lootgifts/shared/roulette';
+// Live roulette: one shared round for everyone online. 15 slots — one green,
+// seven red, seven black. Red and black pay x2, green x14.
+
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { LIVE_PAYS, ROULETTE_SLOTS, slotColor, type LiveColor } from '@lootgifts/shared/live';
 import { formatTickets } from '@lootgifts/shared/pricing';
 import { api, ApiError } from '../api';
 import { credit } from '../Topup';
 import { setState, useStore } from '../store';
 import { haptic } from '../tg';
-import { Tickets } from '../ui';
+import { useCountdown, useLive } from '../useLive';
 
 const CHIPS = [10, 50, 100, 500];
-const POCKET_FILL = { green: '#1f8a5a', red: '#d63a4f', black: '#1b1726' } as const;
+const FILL: Record<LiveColor, string> = { green: '#1f8a5a', red: '#d63a4f', black: '#2a2236' };
+const LABEL: Record<LiveColor, string> = { red: 'Красное', green: 'Зелёное', black: 'Чёрное' };
+const TILE = 64; // px, tile width including gap
+const LAPS = 8; // the strip repeats the 15 slots this many times
+const BET_MS = 15_000;
 
-type Key = string; // `${type}:${value ?? ''}`
-const keyOf = (b: Pick<RouletteBet, 'type' | 'value'>) => `${b.type}:${b.value ?? ''}`;
+/** The strip of slots that scrolls under the pointer. */
+function Strip({ slot, round, spinning }: { slot: number | null; round: number; spinning: boolean }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(320);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setWidth(el.clientWidth));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const tiles = useMemo(() => Array.from({ length: ROULETTE_SLOTS * LAPS }, (_, i) => i % ROULETTE_SLOTS), []);
+  // Land on the chosen slot in the second-to-last lap, a little off-centre so it feels physical.
+  const jitter = useMemo(() => ((round * 9301 + 49297) % 233280) / 233280 - 0.5, [round]);
+  const target = slot === null ? null : (LAPS - 2) * ROULETTE_SLOTS + slot;
+  const centre = width / 2 - TILE / 2;
+  const x = target === null ? -(ROULETTE_SLOTS * TILE) + centre : -(target * TILE) + centre + jitter * (TILE - 16);
 
-/** The wheel, drawn once; spinning only changes the rotation. */
-function Wheel({ rotation, spinning }: { rotation: number; spinning: boolean }) {
-  const n = WHEEL.length;
-  const r = 100;
-  const slices = useMemo(
-    () =>
-      WHEEL.map((pocket, i) => {
-        const a0 = ((i - 0.5) / n) * 2 * Math.PI - Math.PI / 2;
-        const a1 = ((i + 0.5) / n) * 2 * Math.PI - Math.PI / 2;
-        const p = (a: number, rr: number) => `${r + rr * Math.cos(a)},${r + rr * Math.sin(a)}`;
-        const mid = (i / n) * 360;
-        return (
-          <g key={pocket}>
-            <path
-              d={`M${p(a0, 96)} A96,96 0 0,1 ${p(a1, 96)} L${p(a1, 62)} A62,62 0 0,0 ${p(a0, 62)} Z`}
-              fill={POCKET_FILL[colorOf(pocket)]}
-              stroke="#0006"
-              strokeWidth="0.6"
-            />
-            <text
-              x={r}
-              y={r - 80}
-              transform={`rotate(${mid} ${r} ${r})`}
-              textAnchor="middle"
-              dominantBaseline="middle"
-              fontSize="9"
-              fontWeight="800"
-              fill="#fff"
-              fontFamily="Manrope Variable, system-ui, sans-serif"
-            >
-              {pocket}
-            </text>
-          </g>
-        );
-      }),
-    [n],
-  );
   return (
-    <div className="relative mx-auto aspect-square w-full max-w-[300px]">
-      {/* The square SVG grows past its box while rotated; the wheel is round, so clip to the circle. */}
-      <div className="size-full overflow-hidden rounded-full">
-      <svg
-        viewBox="0 0 200 200"
-        className="size-full"
-        style={{
-          transform: `rotate(${rotation}deg)`,
-          transition: spinning ? 'transform 4.2s cubic-bezier(.12,.62,.14,1)' : 'none',
-        }}
-        aria-hidden="true"
-      >
-        <circle cx="100" cy="100" r="99" fill="#2a1d12" stroke="#ffc547" strokeWidth="1.5" />
-        {slices}
-        <circle cx="100" cy="100" r="62" fill="#1c1727" stroke="#342b47" />
-        <circle cx="100" cy="100" r="22" fill="#ffc547" />
-        <circle cx="100" cy="100" r="8" fill="#3a2400" />
-      </svg>
-      </div>
-      {/* Pointer at the top. */}
+    <div ref={box} className="relative h-20 overflow-hidden rounded-2xl border border-line bg-panel">
       <div
-        className="absolute left-1/2 top-0 h-0 w-0 -translate-x-1/2 -translate-y-1"
-        style={{ borderLeft: '9px solid transparent', borderRight: '9px solid transparent', borderTop: '16px solid #f5f0ff' }}
-      />
+        className="absolute inset-y-2 left-0 flex gap-1"
+        style={{
+          transform: `translateX(${x}px)`,
+          transition: spinning ? 'transform 6s cubic-bezier(.1,.7,.12,1)' : 'none',
+        }}
+      >
+        {tiles.map((s, i) => (
+          <div
+            key={i}
+            className="num flex w-[60px] shrink-0 items-center justify-center rounded-xl text-lg font-extrabold text-white"
+            style={{ background: FILL[slotColor(s)] }}
+          >
+            {s}
+          </div>
+        ))}
+      </div>
+      <div className="pointer-events-none absolute inset-y-0 left-1/2 w-[3px] -translate-x-1/2 bg-ticket shadow-[0_0_12px_#ffc547]" />
+      <div className="pointer-events-none absolute inset-y-0 left-0 w-10 bg-gradient-to-r from-panel to-transparent" />
+      <div className="pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-panel to-transparent" />
     </div>
   );
 }
 
 export function Roulette({ onBack }: { onBack: () => void }) {
+  const me = useStore((s) => s.user);
   const balance = useStore((s) => s.balance);
   const status = useStore((s) => s.status);
-  const limits = useStore((s) => s.config?.games) ?? { minBet: 10, maxBet: 1000 };
-  const [chip, setChip] = useState(CHIPS[0]);
-  const [bets, setBets] = useState<Map<Key, RouletteBet>>(new Map());
-  const [rotation, setRotation] = useState(0);
-  const [spinning, setSpinning] = useState(false);
-  const [result, setResult] = useState<{ pocket: number; payout: number; staked: number } | null>(null);
-  const [history, setHistory] = useState<number[]>([]);
+  const { state, online, serverNow } = useLive('roulette');
+  const left = useCountdown(state?.endsAt ?? 0, serverNow);
+  const [chip, setChip] = useState(CHIPS[1]);
+  const [busy, setBusy] = useState<LiveColor | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const lastBets = useRef<Map<Key, RouletteBet> | null>(null);
-  const total = [...bets.values()].reduce((s, b) => s + b.amount, 0);
+  const [outcome, setOutcome] = useState<{ round: number; won: number; staked: number } | null>(null);
+  const lastSpun = useRef(0);
 
-  function place(type: RouletteBetType, value?: number) {
-    if (spinning) return;
-    const k = keyOf({ type, value });
-    // Functional update: two quick taps in a row must both count.
-    setBets((prev) => {
-      const sum = [...prev.values()].reduce((acc, b) => acc + b.amount, 0);
-      if (sum + chip > limits.maxBet) {
-        setError(`За спин не больше ${formatTickets(limits.maxBet)} билетов.`);
-        return prev;
-      }
-      const next = new Map(prev);
-      next.set(k, { type, value, amount: (prev.get(k)?.amount ?? 0) + chip });
-      setError(null);
-      return next;
-    });
-    setResult(null);
-    haptic.select();
-  }
+  const spinning = state?.phase === 'spinning';
+  const myBets = (state?.bets ?? []).filter((b) => b.uid === me?.id);
+  const myStake = myBets.reduce((a, b) => a + b.amount, 0);
 
-  async function spin() {
-    if (spinning || total === 0) return;
-    if (total < limits.minBet) return setError(`Минимальная ставка за спин — ${limits.minBet} билетов.`);
-    if (total > balance) return setError('Не хватает билетов.');
+  // After the strip stops, tell the player how their bets did.
+  useEffect(() => {
+    if (!state || state.phase !== 'spinning' || state.slot === null || lastSpun.current === state.round) return;
+    lastSpun.current = state.round;
+    const round = state.round;
+    const slot = state.slot;
+    const mine = state.bets.filter((b) => b.uid === me?.id);
+    const t = setTimeout(async () => {
+      if (!mine.length) return;
+      const won = mine.reduce((a, b) => a + (slotColor(slot) === b.color ? b.amount * LIVE_PAYS[b.color] : 0), 0);
+      setOutcome({ round, won, staked: mine.reduce((a, b) => a + b.amount, 0) });
+      if (won > 0) {
+        haptic.success();
+        const fresh = await api.me().catch(() => null);
+        if (fresh) credit(fresh.balance);
+      } else haptic.error();
+    }, 6200);
+    return () => clearTimeout(t);
+  }, [state, me?.id]);
+
+  async function bet(color: LiveColor) {
+    if (busy || !state || state.phase !== 'betting') return;
+    if (chip > balance) return setError('Не хватает билетов.');
+    setBusy(color);
     setError(null);
-    setSpinning(true);
     haptic.tap();
-    const list = [...bets.values()];
     try {
-      const r = await api.spin(list);
-      setState({ balance: balance - total }); // show the stake leaving while the wheel turns
-      const idx = WHEEL.indexOf(r.pocket);
-      const target = -(idx / WHEEL.length) * 360;
-      setRotation((prev) => {
-        const base = prev - (((prev % 360) + 360) % 360);
-        return base - 360 * 6 + target;
-      });
-      setTimeout(() => {
-        setSpinning(false);
-        setResult({ pocket: r.pocket, payout: r.payout, staked: r.staked });
-        setHistory((h) => [r.pocket, ...h].slice(0, 12));
-        if (r.payout > 0) {
-          credit(r.balance);
-          haptic.success();
-        } else {
-          setState({ balance: r.balance });
-          haptic.error();
-        }
-        lastBets.current = bets;
-        setBets(new Map());
-      }, 4300);
+      const r = await api.liveBet('roulette', chip, color);
+      setState({ balance: r.balance });
     } catch (e) {
-      setSpinning(false);
-      setError(e instanceof ApiError ? e.message : 'Связь прервалась. Проверьте историю в профиле.');
+      setError(e instanceof ApiError ? e.message : 'Связь прервалась.');
+      haptic.error();
+    } finally {
+      setBusy(null);
     }
   }
 
-  const amountOn = (type: RouletteBetType, value?: number) => bets.get(keyOf({ type, value }))?.amount;
-  const Cell = ({ type, value, label, cls }: { type: RouletteBetType; value?: number; label: string; cls: string }) => {
-    const a = amountOn(type, value);
-    return (
-      <button
-        type="button"
-        disabled={spinning || status !== 'ready'}
-        onClick={() => place(type, value)}
-        className={`press relative flex h-10 items-center justify-center rounded-lg text-[13px] font-extrabold text-white ${cls}`}
-      >
-        {label}
-        {a ? (
-          <span className="num absolute -right-1 -top-1.5 rounded-full bg-ticket px-1.5 text-[10px] font-extrabold text-ticket-ink">
-            {formatTickets(a)}
-          </span>
-        ) : null}
-      </button>
-    );
-  };
+  const byColor = (c: LiveColor) => (state?.bets ?? []).filter((b) => b.color === c).sort((a, b) => b.amount - a.amount);
+  const progress = state?.phase === 'betting' ? Math.min(1, left / BET_MS) : 0;
 
   return (
     <div className="flex flex-col gap-4">
@@ -175,47 +123,46 @@ export function Roulette({ onBack }: { onBack: () => void }) {
         <button type="button" onClick={onBack} className="press text-sm font-bold text-muted">
           ← Игры
         </button>
-        <span className="num text-[12px] text-muted">Европейская · 1 зеро · RTP 97,3%</span>
+        <span className="flex items-center gap-1.5 text-[12px] text-muted">
+          <span className={`size-2 rounded-full ${online ? 'bg-win' : 'bg-hot'}`} aria-hidden="true" />
+          {online ? `Раунд ${state?.round ?? '…'}` : 'Подключаемся…'}
+        </span>
       </div>
 
-      <Wheel rotation={rotation} spinning={spinning} />
+      <Strip slot={state?.slot ?? null} round={state?.round ?? 0} spinning={spinning} />
 
-      <div className="flex min-h-12 items-center justify-center" role="status" aria-live="polite">
-        {result ? (
-          <div className="flex items-center gap-3">
-            <span
-              className="num font-display flex size-12 items-center justify-center rounded-full text-xl font-bold text-white"
-              style={{ background: POCKET_FILL[colorOf(result.pocket)] }}
-            >
-              {result.pocket}
+      <div className="flex flex-col gap-1.5" role="status" aria-live="polite">
+        <div className="flex items-center justify-between text-sm font-bold">
+          <span>
+            {!state
+              ? 'Загружаем стол…'
+              : spinning
+                ? 'Крутим…'
+                : state.bets.length === 0
+                  ? 'Ждём ставок'
+                  : `Ставки ещё ${Math.ceil(left / 1000)} с`}
+          </span>
+          {outcome && (
+            <span className={outcome.won > 0 ? 'text-win' : 'text-muted'}>
+              {outcome.won > 0 ? `+${formatTickets(outcome.won - outcome.staked)}` : `−${formatTickets(outcome.staked)}`}
             </span>
-            {result.payout > result.staked ? (
-              <span className="font-display text-lg font-bold text-win">+{formatTickets(result.payout - result.staked)}</span>
-            ) : result.payout > 0 ? (
-              <span className="text-sm text-muted">
-                {result.payout === result.staked ? 'При своих' : `Вернулось ${formatTickets(result.payout)}`}
-              </span>
-            ) : (
-              <span className="text-sm text-muted">Мимо</span>
-            )}
-          </div>
-        ) : spinning ? (
-          <span className="text-sm text-muted">Крутим…</span>
-        ) : history.length ? (
-          <div className="flex gap-1 overflow-hidden">
-            {history.map((p, i) => (
-              <span
-                key={i}
-                className="num flex size-7 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-white"
-                style={{ background: POCKET_FILL[colorOf(p)] }}
-              >
-                {p}
-              </span>
-            ))}
-          </div>
-        ) : (
-          <span className="text-sm text-muted">Выберите фишку и поставьте на поле</span>
-        )}
+          )}
+        </div>
+        <div className="h-1.5 overflow-hidden rounded-full bg-line">
+          <div className="h-full rounded-full bg-ticket transition-[width] duration-200" style={{ width: `${progress * 100}%` }} />
+        </div>
+        <div className="flex gap-1 overflow-hidden pt-1">
+          {(state?.history ?? []).map((h) => (
+            <span
+              key={h.round}
+              title={`Раунд ${h.round}`}
+              className="num flex size-6 shrink-0 items-center justify-center rounded-md text-[10px] font-extrabold text-white"
+              style={{ background: FILL[slotColor(h.slot)] }}
+            >
+              {h.slot}
+            </span>
+          ))}
+        </div>
       </div>
 
       <div className="grid grid-cols-4 gap-2">
@@ -233,68 +180,58 @@ export function Roulette({ onBack }: { onBack: () => void }) {
         ))}
       </div>
 
-      <div className="grid grid-cols-3 gap-1.5">
-        <Cell type="red" label="Красное" cls="bg-[#d63a4f]" />
-        <Cell type="black" label="Чёрное" cls="bg-[#1b1726] border border-line" />
-        <Cell type="number" value={0} label="0" cls="bg-[#1f8a5a]" />
-        <Cell type="even" label="Чёт" cls="bg-panel-2" />
-        <Cell type="odd" label="Нечет" cls="bg-panel-2" />
-        <Cell type="low" label="1–18" cls="bg-panel-2" />
-        <Cell type="high" label="19–36" cls="bg-panel-2" />
-        <Cell type="dozen" value={1} label="1–12" cls="bg-panel-2" />
-        <Cell type="dozen" value={2} label="13–24" cls="bg-panel-2" />
-        <Cell type="dozen" value={3} label="25–36" cls="bg-panel-2" />
-        <Cell type="column" value={1} label="Кол. 1" cls="bg-panel-2" />
-        <Cell type="column" value={2} label="Кол. 2" cls="bg-panel-2" />
-      </div>
-      <div className="grid grid-cols-6 gap-1.5">
-        {Array.from({ length: 36 }, (_, i) => i + 1).map((n) => (
-          <Cell
-            key={n}
-            type="number"
-            value={n}
-            label={String(n)}
-            cls={colorOf(n) === 'red' ? 'bg-[#d63a4f]/85' : 'bg-[#1b1726] border border-line'}
-          />
-        ))}
-      </div>
-
-      <div className="flex flex-wrap gap-1 text-[12px] text-muted">
-        {[...bets.values()].map((b) => (
-          <span key={keyOf(b)} className="rounded-full bg-panel px-2 py-0.5">
-            {betLabel(b)}: <span className="num font-bold text-fg">{formatTickets(b.amount)}</span>
-          </span>
-        ))}
-      </div>
-
       {error && <p className="text-sm text-hot">{error}</p>}
 
-      <div className="grid grid-cols-[1fr_1fr_2fr] gap-2">
-        <button
-          type="button"
-          disabled={spinning || bets.size === 0}
-          onClick={() => setBets(new Map())}
-          className="press h-14 rounded-2xl bg-panel-2 text-sm font-bold disabled:text-muted"
-        >
-          Сброс
-        </button>
-        <button
-          type="button"
-          disabled={spinning || !lastBets.current}
-          onClick={() => lastBets.current && setBets(new Map(lastBets.current))}
-          className="press h-14 rounded-2xl bg-panel-2 text-sm font-bold disabled:text-muted"
-        >
-          Повтор
-        </button>
-        <button
-          type="button"
-          disabled={spinning || total === 0 || status !== 'ready'}
-          onClick={spin}
-          className="press font-display flex h-14 items-center justify-center gap-2 rounded-2xl bg-hot text-[15px] font-bold text-white disabled:bg-panel-2 disabled:text-muted"
-        >
-          {spinning ? 'Крутим…' : total ? <>Крутить · <Tickets n={total} /></> : 'Сделайте ставку'}
-        </button>
+      <div className="grid grid-cols-3 gap-2">
+        {(['red', 'green', 'black'] as const).map((c) => {
+          const list = byColor(c);
+          const total = list.reduce((a, b) => a + b.amount, 0);
+          const mine = myBets.find((b) => b.color === c)?.amount ?? 0;
+          const winning = spinning && state?.slot !== null && slotColor(state!.slot!) === c;
+          return (
+            <div key={c} className="flex min-w-0 flex-col gap-1.5">
+              <button
+                type="button"
+                disabled={!state || spinning || status !== 'ready' || busy !== null}
+                onClick={() => bet(c)}
+                className={`press flex h-16 flex-col items-center justify-center rounded-2xl text-white disabled:opacity-60 ${
+                  winning ? 'ring-4 ring-ticket' : ''
+                }`}
+                style={{ background: FILL[c] }}
+              >
+                <span className="text-[13px] font-extrabold">{LABEL[c]}</span>
+                <span className="num text-[12px] font-bold opacity-80">×{LIVE_PAYS[c]}</span>
+              </button>
+              <div className="num flex items-center justify-between px-1 text-[11px] text-muted">
+                <span>{list.length} игр.</span>
+                <span className="font-bold text-fg">{formatTickets(total)}</span>
+              </div>
+              {mine > 0 && (
+                <div className="num rounded-lg bg-ticket/15 px-2 py-1 text-center text-[11px] font-bold text-ticket">
+                  Ваша: {formatTickets(mine)}
+                </div>
+              )}
+              <ul className="flex flex-col gap-1">
+                {list.slice(0, 6).map((b) => (
+                  <li key={`${b.uid}`} className="flex min-w-0 items-center justify-between gap-1 rounded-lg bg-panel px-2 py-1 text-[11px]">
+                    <span className="truncate">{b.uid === me?.id ? 'Вы' : b.name}</span>
+                    <span className="num shrink-0 font-bold">{formatTickets(b.amount)}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          );
+        })}
       </div>
+
+      {myStake > 0 && !spinning && (
+        <p className="num text-center text-[12px] text-muted">В этом раунде вы поставили {formatTickets(myStake)}</p>
+      )}
+      <p className="text-[12px] leading-relaxed text-muted">
+        Один общий раунд для всех за столом. Хэш раунда <span className="num font-mono">{state?.hash.slice(0, 12)}…</span>{' '}
+        публикуется до ставок, сид раскрывается после — его видно в «Честности».
+      </p>
     </div>
   );
 }
+

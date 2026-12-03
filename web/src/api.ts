@@ -30,6 +30,12 @@ export class ApiError extends Error {
 
 let token: string | null = null;
 
+/** WebSocket address of a live table. */
+export function liveUrl(game: 'roulette' | 'honeypot'): string {
+  const http = BASE || location.origin;
+  return `${http.replace(/^http/, 'ws')}/api/live/${game}/ws`;
+}
+
 /** Local development only: initData signed with the local test bot token. Never in a production build. */
 export function devInitData(): string {
   return import.meta.env.DEV ? ((import.meta.env.VITE_DEV_INIT_DATA as string | undefined) ?? '') : '';
@@ -117,6 +123,8 @@ export const api = {
   deal: (bet: number) => request<PokerResponse>('/api/poker/deal', { method: 'POST', body: JSON.stringify({ bet }) }),
   draw: (handId: string, hold: boolean[]) =>
     request<PokerResponse>('/api/poker/draw', { method: 'POST', body: JSON.stringify({ handId, hold }) }),
+  liveBet: (game: 'roulette' | 'honeypot', amount: number, color?: string) =>
+    request<{ balance: number }>(`/api/live/${game}/bet`, { method: 'POST', body: JSON.stringify({ amount, color }) }),
   topupOptions: () => request<TopupOptions>('/api/topup/options'),
   starsInvoice: (packId: string) =>
     request<{ link: string }>('/api/topup/stars', { method: 'POST', body: JSON.stringify({ packId }) }),

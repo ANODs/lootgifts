@@ -682,6 +682,34 @@ export class Bank extends DurableObject<Env> {
     return { ok: true, value: { hand: this.handView(done), balance } };
   }
 
+  // --- Live tables (stakes and payouts; the tables keep their own state) ---
+
+  /** Takes a live-table stake. The ref makes a retried call harmless. */
+  liveDebit(userId: number, amount: number, ref: string, note: string): Placed<{ balance: number }> {
+    const user = this.userRow(userId);
+    if (!user) return { ok: false, code: 'no_user', message: 'Войдите заново.' };
+    if (!Number.isSafeInteger(amount) || amount <= 0) return { ok: false, code: 'bad_stake', message: 'Неверная ставка.' };
+    try {
+      const r = this.apply(userId, -amount, 'game_bet', ref, note, Math.floor(Date.now() / 1000));
+      if (!r.applied) return { ok: false, code: 'bad_stake', message: 'Эта ставка уже принята.' };
+      return { ok: true, value: { balance: r.balance } };
+    } catch (e) {
+      return this.placeError(e);
+    }
+  }
+
+  /** Pays a round's winners (or refunds) in one transaction; each ref pays once. */
+  liveCredit(entries: { userId: number; amount: number; ref: string; note: string; kind?: 'game_win' | 'refund' }[]): void {
+    const nowSec = Math.floor(Date.now() / 1000);
+    this.ctx.storage.transactionSync(() => {
+      for (const e of entries) {
+        if (e.amount > 0 && this.userRow(e.userId)) {
+          this.applyInTx(e.userId, e.amount, e.kind ?? 'game_win', e.ref, e.note, nowSec);
+        }
+      }
+    });
+  }
+
   // --- Top-ups -------------------------------------------------------------
 
   private ensureUser(userId: number, firstName: string, nowSec: number) {

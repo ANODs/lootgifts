@@ -2,13 +2,15 @@ import type { AuthResponse, PublicConfig } from '@lootgifts/shared/api';
 import { LUCKY_DEFAULTS } from '@lootgifts/shared/luckyBuy';
 import type { AdLimits } from './bank';
 import { readSession, safeEqual, signSession, verifyInitData } from './crypto';
-import { bank, int, type Env } from './env';
+import { bank, honeypot, int, roulette, type Env } from './env';
+import type { LiveColor } from '@lootgifts/shared/live';
 import { readMarket, syncMarket } from './market';
 import { handleUpdate, setupBot } from './telegram';
 import { scanGramTopups, startGramTopup, starsInvoice, topupOptions } from './topup';
 import type { RouletteBet } from '@lootgifts/shared/roulette';
 
 export { Bank } from './bank';
+export { Honeypot, RouletteTable } from './live';
 
 
 function corsHeaders(env: Env, req: Request): Record<string, string> {
@@ -144,6 +146,14 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
     return json(await readMarket(env), 200, { 'Cache-Control': 'public, max-age=30' });
   }
 
+  // Live tables: anyone may watch; betting needs a session (below).
+  const live = path.match(/^\/api\/live\/(roulette|honeypot)(\/ws)?$/);
+  if (live && method === 'GET') {
+    const table = live[1] === 'roulette' ? roulette(env) : honeypot(env);
+    if (live[2]) return table.fetch(req);
+    return json(await table.snapshot());
+  }
+
   if (path === '/api/auth' && method === 'POST') {
     const body = await req.json<{ initData?: string }>().catch(() => ({}) as { initData?: string });
     const data = await verifyInitData(body.initData ?? '', env.BOT_TOKEN);
@@ -213,6 +223,17 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
     return r.ok ? json(r.value) : fail(r.code, 409, r.message);
   }
 
+  if ((path === '/api/live/roulette/bet' || path === '/api/live/honeypot/bet') && method === 'POST') {
+    const b = await req.json<{ color?: string; amount?: number }>().catch(() => ({}) as { color?: string; amount?: number });
+    const me = await bank(env).me(uid);
+    if (!me) return fail('unauthorized', 401);
+    const player = { uid, name: me.user.firstName, photo: me.user.photoUrl };
+    const r = path.includes('roulette')
+      ? await roulette(env).bet(player, String(b.color) as LiveColor, Number(b.amount))
+      : await honeypot(env).bet(player, Number(b.amount));
+    return r.ok ? json({ balance: r.balance }) : fail(r.code, r.code === 'no_funds' ? 402 : 409, r.message);
+  }
+
   // --- Top-ups ---
   if (path === '/api/topup/options' && method === 'GET') {
     return json(await topupOptions(env));
@@ -274,7 +295,8 @@ export default {
       console.error('unhandled', e);
       res = fail('internal', 500);
     }
-    for (const [k, v] of Object.entries(cors)) res.headers.set(k, v);
+    // A WebSocket upgrade (101) has immutable headers, and CORS does not apply to sockets anyway.
+    if (res.status !== 101) for (const [k, v] of Object.entries(cors)) res.headers.set(k, v);
     return res;
   },
 

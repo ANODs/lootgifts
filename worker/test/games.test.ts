@@ -135,3 +135,50 @@ describe('video poker', () => {
     expect(cardLabel(c('10♥'))).toBe('10♥');
   });
 });
+
+import { livePayout, potPrize, potWinner, ROULETTE_SLOTS, slotColor } from '@lootgifts/shared/live';
+
+describe('live roulette', () => {
+  it('has 7 red, 7 black and one green slot', () => {
+    const colors = Array.from({ length: ROULETTE_SLOTS }, (_, s) => slotColor(s));
+    expect(colors.filter((c) => c === 'red')).toHaveLength(7);
+    expect(colors.filter((c) => c === 'black')).toHaveLength(7);
+    expect(colors.filter((c) => c === 'green')).toHaveLength(1);
+  });
+
+  it('returns 14/15 on every colour', () => {
+    for (const color of ['red', 'black', 'green'] as const) {
+      let back = 0;
+      for (let s = 0; s < ROULETTE_SLOTS; s++) back += livePayout(color, 15, s);
+      expect(back, color).toBe(14 * 15);
+    }
+  });
+});
+
+describe('honeypot', () => {
+  const entries = [
+    { uid: 1, amount: 10 },
+    { uid: 2, amount: 30 },
+    { uid: 3, amount: 60 },
+  ];
+  it('maps every ticket to the right player', () => {
+    expect(potWinner(entries, 0)).toBe(0);
+    expect(potWinner(entries, 9)).toBe(0);
+    expect(potWinner(entries, 10)).toBe(1);
+    expect(potWinner(entries, 39)).toBe(1);
+    expect(potWinner(entries, 40)).toBe(2);
+    expect(potWinner(entries, 99)).toBe(2);
+    expect(() => potWinner(entries, 100)).toThrow();
+  });
+
+  it('wins in proportion to tickets', () => {
+    const wins = [0, 0, 0];
+    for (let t = 0; t < 100; t++) wins[potWinner(entries, t)]++;
+    expect(wins).toEqual([10, 30, 60]);
+  });
+
+  it('keeps 5% of the pot', () => {
+    expect(potPrize(100)).toBe(95);
+    expect(potPrize(1234)).toBe(1173);
+  });
+});
