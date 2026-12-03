@@ -61,6 +61,7 @@ export const GAME_TITLES: Record<Game, string> = {
   roulette: 'Рулетка',
   honeypot: 'Honeypot',
   crash: 'Краш',
+  chart: 'Курс',
   mines: 'Мины',
   plinko: 'Плинко',
   poker: 'Видеопокер',

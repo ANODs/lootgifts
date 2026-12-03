@@ -21,6 +21,10 @@ class_name = "Honeypot"
 name = "CRASH"
 class_name = "CrashTable"
 
+[[durable_objects.bindings]]
+name = "CHART"
+class_name = "ChartTable"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Bank"]
@@ -32,6 +36,10 @@ new_sqlite_classes = ["RouletteTable", "Honeypot"]
 [[migrations]]
 tag = "v3"
 new_sqlite_classes = ["CrashTable"]
+
+[[migrations]]
+tag = "v4"
+new_sqlite_classes = ["ChartTable"]
 
 # Refresh marketplace prices every 10 minutes.
 [triggers]

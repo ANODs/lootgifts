@@ -2,7 +2,7 @@ import type { AuthResponse, PublicConfig } from '@lootgifts/shared/api';
 import { LUCKY_DEFAULTS } from '@lootgifts/shared/luckyBuy';
 import type { AdLimits } from './bank';
 import { readSession, safeEqual, signSession, verifyInitData } from './crypto';
-import { bank, crash, honeypot, int, roulette, type Env } from './env';
+import { bank, chart, crash, honeypot, int, roulette, type Env } from './env';
 import type { LiveColor } from '@lootgifts/shared/live';
 import type { PlinkoRisk } from '@lootgifts/shared/modes';
 import type { CaseItemDef } from '@lootgifts/shared/cases';
@@ -13,6 +13,7 @@ import type { RouletteBet } from '@lootgifts/shared/roulette';
 
 export { Bank } from './bank';
 export { CrashTable, Honeypot, RouletteTable } from './live';
+export { ChartTable } from './chart';
 
 
 function corsHeaders(env: Env, req: Request): Record<string, string> {
@@ -170,9 +171,9 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
   }
 
   // Live tables: anyone may watch; betting needs a session (below).
-  const live = path.match(/^\/api\/live\/(roulette|honeypot|crash)(\/ws)?$/);
+  const live = path.match(/^\/api\/live\/(roulette|honeypot|crash|chart)(\/ws)?$/);
   if (live && method === 'GET') {
-    const table = live[1] === 'roulette' ? roulette(env) : live[1] === 'crash' ? crash(env) : honeypot(env);
+    const table = live[1] === 'roulette' ? roulette(env) : live[1] === 'crash' ? crash(env) : live[1] === 'chart' ? chart(env) : honeypot(env);
     if (live[2]) return table.fetch(req);
     return json(await table.snapshot());
   }
@@ -264,6 +265,13 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
     const auto = b.auto === null || b.auto === undefined ? null : Math.round(Number(b.auto));
     const r = await crash(env).bet({ uid, name: me.user.firstName, photo: me.user.photoUrl }, Number(b.amount), auto);
     return r.ok ? json({ balance: r.balance }) : fail(r.code, r.code === 'no_funds' ? 402 : 409, r.message);
+  }
+  if (path === '/api/live/chart/bet' && method === 'POST') {
+    const b = await req.json<{ col?: number; row?: number; amount?: number }>().catch(() => ({}) as { col?: number; row?: number; amount?: number });
+    const me = await bank(env).me(uid);
+    if (!me) return fail('unauthorized', 401);
+    const r = await chart(env).bet({ uid, name: me.user.firstName, photo: null }, Number(b.col), Number(b.row), Number(b.amount));
+    return r.ok ? json({ balance: r.balance, bet: r.bet }) : fail(r.code, r.code === 'no_funds' ? 402 : 409, r.message);
   }
   if (path === '/api/live/crash/cashout' && method === 'POST') {
     const r = await crash(env).cashout(uid);

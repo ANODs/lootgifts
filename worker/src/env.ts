@@ -1,4 +1,5 @@
 import type { Bank } from './bank';
+import type { ChartTable } from './chart';
 import type { CrashTable, Honeypot, RouletteTable } from './live';
 
 export interface Env {
@@ -6,6 +7,7 @@ export interface Env {
   ROULETTE: DurableObjectNamespace<RouletteTable>;
   HONEYPOT: DurableObjectNamespace<Honeypot>;
   CRASH: DurableObjectNamespace<CrashTable>;
+  CHART: DurableObjectNamespace<ChartTable>;
 
   BOT_USERNAME: string;
   WEB_URL: string;
@@ -60,6 +62,10 @@ export function roulette(env: Env) {
 
 export function crash(env: Env) {
   return env.CRASH.get(env.CRASH.idFromName('main'));
+}
+
+export function chart(env: Env) {
+  return env.CHART.get(env.CHART.idFromName('main'));
 }
 
 export function honeypot(env: Env) {

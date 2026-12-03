@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ChartState } from '@lootgifts/shared/chart';
 import type { CrashState, HoneypotState, RouletteState } from '@lootgifts/shared/live';
 import { liveUrl } from './api';
 
-type Of<G> = G extends 'roulette' ? RouletteState : G extends 'crash' ? CrashState : HoneypotState;
+type Of<G> = G extends 'roulette' ? RouletteState : G extends 'crash' ? CrashState : G extends 'chart' ? ChartState : HoneypotState;
 
 /**
  * Follows a live table over a WebSocket, reconnecting with backoff.
  * `skew` is server time minus local time, so countdowns match the server.
  */
-export function useLive<G extends 'roulette' | 'honeypot' | 'crash'>(game: G) {
+export function useLive<G extends 'roulette' | 'honeypot' | 'crash' | 'chart'>(game: G) {
   const [state, setState] = useState<Of<G> | null>(null);
   const [online, setOnline] = useState(false);
   const skew = useRef(0);

@@ -18,6 +18,7 @@ import { Honeypot } from './screens/Honeypot';
 import { Poker } from './screens/Poker';
 import { Roulette } from './screens/Roulette';
 import { Crash } from './screens/Crash';
+import { Chart } from './screens/Chart';
 import { Mines } from './screens/Mines';
 import { Plinko } from './screens/Plinko';
 
@@ -33,7 +34,7 @@ async function boot() {
   const start = tg?.initDataUnsafe.start_param ?? new URLSearchParams(location.search).get('startapp');
   if (start && ['earn', 'games', 'cases', 'market', 'profile'].includes(start)) setState({ tab: start as Tab });
   if (start?.startsWith('case_')) setState({ tab: 'cases', openCase: { id: start.slice(5), name: 'Кейс' } });
-  if (start && ['roulette', 'honeypot', 'crash', 'mines', 'plinko', 'poker'].includes(start)) {
+  if (start && ['roulette', 'honeypot', 'crash', 'chart', 'mines', 'plinko', 'poker'].includes(start)) {
     setState({ tab: 'games', game: start as Game });
   }
 
@@ -89,6 +90,8 @@ function App() {
             <Honeypot />
           ) : g === 'crash' ? (
             <Crash />
+          ) : g === 'chart' ? (
+            <Chart />
           ) : g === 'mines' ? (
             <Mines />
           ) : g === 'plinko' ? (

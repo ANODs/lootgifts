@@ -1,3 +1,4 @@
+import type { ChartBetView } from '@lootgifts/shared/chart';
 import type {
   ApiUser,
   AuthResponse,
@@ -37,7 +38,7 @@ export class ApiError extends Error {
 let token: string | null = null;
 
 /** WebSocket address of a live table. */
-export function liveUrl(game: 'roulette' | 'honeypot' | 'crash'): string {
+export function liveUrl(game: 'roulette' | 'honeypot' | 'crash' | 'chart'): string {
   const http = BASE || location.origin;
   return `${http.replace(/^http/, 'ws')}/api/live/${game}/ws`;
 }
@@ -131,6 +132,8 @@ export const api = {
     request<PokerResponse>('/api/poker/draw', { method: 'POST', body: JSON.stringify({ handId, hold }) }),
   crashBet: (amount: number, auto: number | null) =>
     request<{ balance: number }>('/api/live/crash/bet', { method: 'POST', body: JSON.stringify({ amount, auto }) }),
+  chartBet: (col: number, row: number, amount: number) =>
+    request<{ balance: number; bet: ChartBetView }>('/api/live/chart/bet', { method: 'POST', body: JSON.stringify({ col, row, amount }) }),
   crashCashout: () => request<{ balance: number; at: number }>('/api/live/crash/cashout', { method: 'POST' }),
   mines: () => request<{ game: MinesView | null; balance: number }>('/api/mines'),
   minesStart: (bet: number, mines: number) =>
