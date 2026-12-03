@@ -5,6 +5,7 @@ import type { Icon as PhIcon, IconWeight } from '@phosphor-icons/react';
 
 export {
   ArrowUpRightIcon,
+  ArrowsClockwiseIcon,
   BombIcon,
   CalendarCheckIcon,
   CaretRightIcon,
@@ -44,6 +45,7 @@ export {
   SpadeIcon,
   SparkleIcon,
   SpeakerHighIcon,
+  StopIcon,
   TicketIcon as PhTicketIcon,
   TrendUpIcon,
   TriangleIcon,

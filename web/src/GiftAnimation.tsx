@@ -72,15 +72,84 @@ export function thumbUrl(slug: string): string {
   return `https://fragment.com/file/gifts/${encodeURIComponent(slug)}/thumb.webp`;
 }
 
+/** Fragment's collectible Lottie draws the gift over a backdrop, a pattern and an icon; keep the gift. */
+function stripBackdrop(data: { layers?: { nm?: string }[] }) {
+  if (Array.isArray(data.layers)) {
+    const kept = data.layers.filter((l) => !/^(background|pattern|color icon)$/i.test(l.nm ?? ''));
+    if (kept.length) data.layers = kept;
+  }
+  return data;
+}
+
+const frames = new Map<string, Promise<string | null>>();
+
+/**
+ * A still of the gift exactly as its animation draws it (first frame, no
+ * backdrop), as a data URL. Slots use it so a symbol looks the same at rest
+ * and when it comes alive. Null when animations are off or loading fails.
+ */
+export function giftFrame(slug: string, num = 1, size = 160): Promise<string | null> {
+  const key = `${slug}-${num}`;
+  let p = frames.get(key);
+  if (!p) {
+    p = (async () => {
+      if (!ALLOWED) return null;
+      const [player, text] = await Promise.all([loadPlayer(), loadJson(lottieUrl(slug, num))]);
+      const host = document.createElement('div');
+      host.style.cssText = `position:fixed;left:-10000px;top:0;width:${size}px;height:${size}px;pointer-events:none`;
+      document.body.appendChild(host);
+      try {
+        const anim = player.loadAnimation({
+          container: host,
+          renderer: 'canvas',
+          loop: false,
+          autoplay: false,
+          animationData: stripBackdrop(JSON.parse(text)),
+          rendererSettings: { clearCanvas: true, preserveAspectRatio: 'xMidYMid meet' },
+        });
+        await new Promise<void>((resolve) => {
+          anim.addEventListener('DOMLoaded', () => resolve());
+          setTimeout(resolve, 1500);
+        });
+        anim.goToAndStop(0, true);
+        const canvas = host.querySelector('canvas');
+        const url = canvas ? canvas.toDataURL('image/png') : null;
+        anim.destroy();
+        return url;
+      } finally {
+        host.remove();
+      }
+    })().catch(() => null);
+    frames.set(key, p);
+  }
+  return p;
+}
+
+/** Fetch the player and a gift's animation ahead of time (slots warm up their symbols). */
+export function preloadGift(slug: string, num = 1): void {
+  if (!ALLOWED) return;
+  loadPlayer().catch(() => {});
+  loadJson(lottieUrl(slug, num)).catch(() => {});
+}
+
 export function GiftAnimation({
   slug,
   poster,
   className = '',
+  play = true,
+  bare = false,
+  num = 1,
 }: {
   slug: string;
+  /** Which collectible's animation (models differ between numbers). */
+  num?: number;
   /** Static image shown before and instead of the animation. */
   poster?: string;
   className?: string;
+  /** False keeps the poster only (and stops a running animation). */
+  play?: boolean;
+  /** Only the gift itself: drop the collectible's backdrop, pattern and icon layers. */
+  bare?: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
@@ -89,7 +158,7 @@ export function GiftAnimation({
 
   useEffect(() => {
     const el = box.current;
-    if (!el || !ALLOWED) return;
+    if (!el || !ALLOWED || !play) return;
     let anim: AnimationItem | null = null;
     let counted = false;
     let wanted = false;
@@ -114,14 +183,14 @@ export function GiftAnimation({
       playing++;
       const gen = ++generation;
       try {
-        const [player, text] = await Promise.all([loadPlayer(), loadJson(lottieUrl(slug))]);
+        const [player, text] = await Promise.all([loadPlayer(), loadJson(lottieUrl(slug, num))]);
         if (gen !== generation || !stage.current || !wanted) return;
         anim = player.loadAnimation({
           container: stage.current,
           renderer: 'canvas',
           loop: true,
           autoplay: true,
-          animationData: JSON.parse(text),
+          animationData: bare ? stripBackdrop(JSON.parse(text)) : JSON.parse(text),
           rendererSettings: { clearCanvas: true, preserveAspectRatio: 'xMidYMid meet' },
         });
         anim.addEventListener('DOMLoaded', () => gen === generation && setLive(true));
@@ -149,7 +218,7 @@ export function GiftAnimation({
       document.removeEventListener('visibilitychange', onVisibility);
       stop();
     };
-  }, [slug]);
+  }, [slug, play, bare, num]);
 
   return (
     <div ref={box} className={`relative ${className}`}>

@@ -2,7 +2,7 @@
 // cache. Browsers only allow audio after a tap, so the context starts on the
 // first touch. Players can switch sound off; the choice is remembered.
 
-type Sound = 'tap' | 'tick' | 'knock' | 'thud' | 'win' | 'bigwin' | 'lose' | 'boom' | 'coin' | 'whoosh';
+type Sound = 'tap' | 'tick' | 'knock' | 'thud' | 'win' | 'bigwin' | 'lose' | 'boom' | 'coin' | 'whoosh' | 'tense';
 
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
@@ -106,6 +106,10 @@ export function play(s: Sound) {
       return tone(520 + Math.random() * 180, 0.045, { type: 'triangle', vol: 0.07 });
     case 'thud':
       return tone(140, 0.18, { type: 'sine', vol: 0.35, slide: 70 });
+    case 'tense':
+      // A rising hum while the last reel decides.
+      tone(260, 1.1, { type: 'sawtooth', vol: 0.035, slide: 880 });
+      return tone(390, 1.1, { type: 'triangle', vol: 0.05, slide: 1320 });
     case 'coin':
       tone(988, 0.08, { type: 'square', vol: 0.06 });
       return tone(1319, 0.16, { type: 'square', vol: 0.06, at: 0.07 });

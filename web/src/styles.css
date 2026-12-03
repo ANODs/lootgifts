@@ -513,3 +513,129 @@ input[type='range']::-moz-range-thumb {
     stroke-dashoffset: 0;
   }
 }
+
+/* --- Slots ------------------------------------------------------------------ */
+
+/* Marquee bulbs around the machine: every other one lit, chasing. */
+.bulbs {
+  display: flex;
+  justify-content: space-between;
+}
+.bulbs > i {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #ffc547;
+  box-shadow: 0 0 8px #ffc547;
+  animation: bulb 1.2s steps(1) infinite;
+}
+.bulbs > i:nth-child(even) {
+  animation-delay: 0.6s;
+}
+.bulbs.fast > i {
+  animation-duration: 0.24s;
+}
+.bulbs.fast > i:nth-child(even) {
+  animation-delay: 0.12s;
+}
+.bulbs.party > i {
+  animation: bulb-party 0.5s steps(1) infinite;
+}
+.bulbs.party > i:nth-child(3n + 1) {
+  animation-delay: 0.17s;
+}
+.bulbs.party > i:nth-child(3n + 2) {
+  animation-delay: 0.34s;
+}
+@keyframes bulb {
+  0% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.18;
+    box-shadow: none;
+  }
+}
+@keyframes bulb-party {
+  0% {
+    background: #ff5c7a;
+    box-shadow: 0 0 10px #ff5c7a;
+  }
+  33% {
+    background: #4be3a0;
+    box-shadow: 0 0 10px #4be3a0;
+  }
+  66% {
+    background: #6aa8ff;
+    box-shadow: 0 0 10px #6aa8ff;
+  }
+}
+
+/* A win line drawing itself across the reels. */
+.win-line {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: win-line 420ms ease-out forwards;
+}
+@keyframes win-line {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* The last reel, when two in a line are already there. */
+.tense {
+  animation: tense 0.5s ease-in-out infinite alternate;
+}
+@keyframes tense {
+  from {
+    box-shadow: 0 0 0 2px #ffc54766, 0 0 14px #ffc54744;
+  }
+  to {
+    box-shadow: 0 0 0 3px #ffc547, 0 0 30px #ffc547aa;
+  }
+}
+
+.shake {
+  animation: shake 0.5s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+@keyframes shake {
+  10%,
+  90% {
+    transform: translate3d(-2px, 1px, 0);
+  }
+  20%,
+  80% {
+    transform: translate3d(4px, -2px, 0);
+  }
+  30%,
+  50%,
+  70% {
+    transform: translate3d(-6px, 2px, 0);
+  }
+  40%,
+  60% {
+    transform: translate3d(6px, -1px, 0);
+  }
+}
+
+/* A reel lands: squash a little, then settle. */
+.land {
+  animation: land 260ms ease-out;
+}
+@keyframes land {
+  40% {
+    transform: scaleY(0.96) translateY(3px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bulbs > i,
+  .win-line,
+  .tense,
+  .shake,
+  .land {
+    animation: none !important;
+    stroke-dashoffset: 0;
+  }
+}
