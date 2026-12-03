@@ -43,6 +43,7 @@ export type LedgerKind =
   | 'lucky_buy'
   | 'refund'
   | 'topup'
+  | 'author'
   | 'admin';
 
 export interface LedgerEntry {
@@ -90,7 +91,7 @@ export type OrderStatus =
 
 export interface ApiOrder {
   id: string;
-  kind: 'buy' | 'lucky';
+  kind: 'buy' | 'lucky' | 'case';
   slug: string;
   name: string;
   image: string;
@@ -202,5 +203,52 @@ export interface PlinkoResponse {
   payout: number;
   bet: number;
   balance: number;
+  proof: RoundProof;
+}
+
+// --- Cases ---------------------------------------------------------------
+
+export interface CaseItemView {
+  kind: 'gift' | 'tickets';
+  /** Parts per million. */
+  chance: number;
+  /** What the prize is worth in tickets today. */
+  value: number;
+  name: string;
+  image: string | null;
+  slug: string | null;
+  collectionId: string | null;
+  amount: number | null;
+}
+
+export interface CaseCard {
+  id: string;
+  name: string;
+  /** null for the house's own cases. */
+  author: { id: number; name: string } | null;
+  /** Today's price in tickets; follows the gift prices. */
+  price: number;
+  /** Return to player, basis points. */
+  rtp: number;
+  opens: number;
+  /** Every gift in it can be bought right now. */
+  inStock: boolean;
+  items: CaseItemView[];
+}
+
+export interface CasesResponse {
+  ours: CaseCard[];
+  popular: CaseCard[];
+  mine: CaseCard[];
+}
+
+export interface CaseOpenResponse {
+  index: number;
+  /** Uniform in [0, 1 000 000); the prize is where it falls on the cumulative chances. */
+  roll: number;
+  item: CaseItemView;
+  price: number;
+  balance: number;
+  order: ApiOrder | null;
   proof: RoundProof;
 }

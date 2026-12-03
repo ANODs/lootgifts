@@ -8,6 +8,7 @@ import { api, ApiError } from '../api';
 import { credit } from '../Topup';
 import { setState, useStore } from '../store';
 import { haptic } from '../tg';
+import { play } from '../sound';
 import { useCountdown, useLive } from '../useLive';
 import { BetChips, Tickets } from '../ui';
 
@@ -91,12 +92,14 @@ export function Crash() {
     if (whole > lastWhole.current) {
       lastWhole.current = whole;
       haptic.impact(whole >= 5 ? 'medium' : 'soft');
+      play('tick');
     }
   }, [x100, running]);
   useEffect(() => {
     if (!crashed || !state || crashedRound.current === state.round) return;
     crashedRound.current = state.round;
-    haptic.heavy();
+    haptic.impact('heavy');
+    play('boom');
     if (mine && mine.cashedAt === null) haptic.error();
   }, [crashed, state, mine]);
 
@@ -107,6 +110,7 @@ export function Crash() {
     const key = `${state.round}:${mine.cashedAt}`;
     if (paidRef.current === key) return;
     paidRef.current = key;
+    if (mine.cashedAt >= 500) play('bigwin');
     api
       .me()
       .then((m) => credit(m.balance))

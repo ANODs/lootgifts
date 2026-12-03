@@ -260,3 +260,58 @@ describe('crash', () => {
     expect(Math.round(crashTime(200) / 1000)).toBe(10);
   });
 });
+
+import { authorShare, casePrice, CASE_RTP_USER_BPS, fmtChance, pickItem, PPM, validateCase } from '@lootgifts/shared/cases';
+
+describe('cases', () => {
+  const items = [
+    { kind: 'tickets' as const, amount: 20, chance: 450_000 },
+    { kind: 'tickets' as const, amount: 150, chance: 449_000 },
+    { kind: 'tickets' as const, amount: 1000, chance: 100_000 },
+    { kind: 'gift' as const, collectionId: 'lolpop', chance: 1_000 },
+  ];
+  const values = [20, 150, 1000, 60_000];
+
+  it('accepts a valid design and rejects broken ones', () => {
+    expect(validateCase('Сладкий', items)).toBeNull();
+    expect(validateCase('x', items)).toMatch(/Название/);
+    expect(validateCase('Без подарков', items.slice(0, 3).map((i, k) => ({ ...i, chance: k === 0 ? 450_000 + 551_000 - 1_000 : i.chance }))))
+      .toMatch(/подарок/);
+    expect(validateCase('Не 100', [items[0], { ...items[3], chance: 1 }])).toMatch(/0,01%/);
+    expect(validateCase('Сумма', [items[0], items[3]])).toMatch(/100%/);
+    expect(validateCase('Дубль', [{ ...items[3], chance: 500_000 }, { ...items[3], chance: 500_000 }])).toMatch(/дважды/);
+  });
+
+  it('prices at expected value over RTP, rounded up', () => {
+    const ev = (450_000 * 20 + 449_000 * 150 + 100_000 * 1000 + 1_000 * 60_000) / PPM; // 236.35
+    const price = casePrice(items, values, CASE_RTP_USER_BPS);
+    expect(price).toBe(Math.ceil(ev / 0.9));
+    expect(ev / price).toBeLessThanOrEqual(0.9);
+  });
+
+  it('follows the market: a dearer gift makes a dearer case', () => {
+    const cheap = casePrice(items, values, CASE_RTP_USER_BPS);
+    const dear = casePrice(items, [20, 150, 1000, 120_000], CASE_RTP_USER_BPS);
+    expect(dear).toBeGreaterThan(cheap);
+  });
+
+  it('picks prizes by cumulative chance', () => {
+    expect(pickItem(items, 0)).toBe(0);
+    expect(pickItem(items, 449_999)).toBe(0);
+    expect(pickItem(items, 450_000)).toBe(1);
+    expect(pickItem(items, 998_999)).toBe(2);
+    expect(pickItem(items, 999_000)).toBe(3);
+    expect(pickItem(items, PPM - 1)).toBe(3);
+  });
+
+  it('pays the author 3%', () => {
+    expect(authorShare(1000)).toBe(30);
+    expect(authorShare(33)).toBe(0);
+  });
+
+  it('formats chances', () => {
+    expect(fmtChance(450_000)).toBe('45%');
+    expect(fmtChance(1_000)).toBe('0.10%');
+    expect(fmtChance(12_500)).toBe('1.25%');
+  });
+});

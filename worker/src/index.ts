@@ -5,6 +5,7 @@ import { readSession, safeEqual, signSession, verifyInitData } from './crypto';
 import { bank, crash, honeypot, int, roulette, type Env } from './env';
 import type { LiveColor } from '@lootgifts/shared/live';
 import type { PlinkoRisk } from '@lootgifts/shared/modes';
+import type { CaseItemDef } from '@lootgifts/shared/cases';
 import { readMarket, syncMarket } from './market';
 import { handleUpdate, setupBot } from './telegram';
 import { scanGramDiagnose, scanGramTopups, startGramTopup, starsInvoice, ticketsPerGram, topupOptions } from './topup';
@@ -105,6 +106,15 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
     }
     if (path === '/admin/orders' && method === 'GET') {
       return json({ orders: await bank(env).adminOrders(url.searchParams.get('status') ?? undefined) });
+    }
+    if (path === '/admin/cases' && method === 'POST') {
+      const b = await req.json<{ name: string; items: CaseItemDef[] }>();
+      const r = await bank(env).createCase(null, b.name, b.items);
+      return r.ok ? json(r.value) : fail(r.code, 409, r.message);
+    }
+    if (path === '/admin/cases/hide' && method === 'POST') {
+      const b = await req.json<{ id: string }>();
+      return (await bank(env).hideCase(null, b.id)) ? json({ ok: true }) : fail('not_found', 404);
     }
     if (path === '/admin/topups' && method === 'GET') {
       return json({ topups: await bank(env).adminTopups() });
@@ -258,6 +268,34 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
   if (path === '/api/live/crash/cashout' && method === 'POST') {
     const r = await crash(env).cashout(uid);
     return r.ok ? json({ balance: r.balance, at: r.at }) : fail(r.code, 409, r.message);
+  }
+
+  // --- Cases ---
+  if (path === '/api/cases' && method === 'GET') {
+    return json(await bank(env).listCases(uid));
+  }
+  if (path === '/api/cases' && method === 'POST') {
+    const b = await req.json<{ name?: string; items?: CaseItemDef[] }>().catch(() => ({}) as { name?: string; items?: CaseItemDef[] });
+    const r = await bank(env).createCase(uid, String(b.name ?? ''), b.items ?? []);
+    return r.ok ? json(r.value) : fail(r.code, 409, r.message);
+  }
+  const caseRoute = path.match(/^\/api\/cases\/([A-Za-z0-9_-]{4,32})(\/open|\/hide)?$/);
+  if (caseRoute) {
+    const [, id, action] = caseRoute;
+    if (!action && method === 'GET') {
+      const c = await bank(env).getCase(id);
+      return c ? json(c) : fail('not_found', 404);
+    }
+    if (action === '/open' && method === 'POST') {
+      const b = await req.json<{ key?: string }>().catch(() => ({}) as { key?: string });
+      const key = String(b.key ?? '');
+      if (!/^[A-Za-z0-9_-]{8,64}$/.test(key)) return fail('bad_key', 400);
+      const r = await bank(env).openCase(uid, id, key);
+      return r.ok ? json(r.value) : fail(r.code, r.code === 'no_funds' ? 402 : 409, r.message);
+    }
+    if (action === '/hide' && method === 'POST') {
+      return (await bank(env).hideCase(uid, id)) ? json({ ok: true }) : fail('forbidden', 403);
+    }
   }
 
   // --- Mines and Plinko ---

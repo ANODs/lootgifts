@@ -8,6 +8,7 @@ import { api, ApiError } from '../api';
 import { credit } from '../Topup';
 import { setState, useStore } from '../store';
 import { haptic } from '../tg';
+import { play } from '../sound';
 import { useCountdown, useLive } from '../useLive';
 
 const CHIPS = [10, 50, 100, 500];
@@ -117,6 +118,10 @@ export function Roulette() {
     }, 6200);
     return () => clearTimeout(t);
   }, [state, me?.id]);
+
+  useEffect(() => {
+    if (state?.phase === 'spinning') play('whoosh');
+  }, [state?.phase, state?.round]);
 
   async function bet(color: LiveColor) {
     if (busy || !state || state.phase !== 'betting') return;

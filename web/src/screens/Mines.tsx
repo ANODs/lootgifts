@@ -9,6 +9,7 @@ import { api, ApiError } from '../api';
 import { credit } from '../Topup';
 import { setState, useStore } from '../store';
 import { haptic } from '../tg';
+import { play } from '../sound';
 import { BetChips, Tickets } from '../ui';
 import { Fairness } from './Fairness';
 
@@ -67,10 +68,12 @@ export function Mines() {
     setGame(r.game);
     if (r.game.status === 'lost') {
       setHit(r.game.hit ?? tile);
-      haptic.heavy();
+      haptic.impact('heavy');
       haptic.error();
+      play('boom');
     } else if (r.game.status === 'active') {
       haptic.impact('medium');
+      play('coin');
     } else if (r.game.status === 'cashed') {
       credit(r.balance);
       haptic.success();

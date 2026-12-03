@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { ApiOrder, LedgerEntry, LedgerKind, OrderStatus } from '@lootgifts/shared/api';
 import { api } from '../api';
+import { setSound, soundOn } from '../sound';
 import { useStore } from '../store';
 import { Pill, Screen, Tickets } from '../ui';
 import { setState as setApp } from '../store';
@@ -57,7 +58,7 @@ function Orders() {
                   {o.giftNumber ? <span className="num text-muted"> #{o.giftNumber}</span> : null}
                 </div>
                 <div className="num text-[12px] text-muted">
-                  {o.kind === 'lucky' ? 'Выигрыш в лаки-бай' : 'Покупка'} · {time.format(o.createdAt * 1000)}
+                  {o.kind === 'lucky' ? 'Выигрыш в лаки-бай' : o.kind === 'case' ? 'Из кейса' : 'Покупка'} · {time.format(o.createdAt * 1000)}
                 </div>
               </div>
               <Pill tone={s.tone}>{s.label}</Pill>
@@ -80,8 +81,30 @@ const KIND_LABEL: Record<LedgerKind, string> = {
   lucky_buy: 'Лаки-бай',
   refund: 'Возврат',
   topup: 'Пополнение',
+  author: 'Автору кейса',
   admin: 'Корректировка',
 };
+
+function SoundSwitch() {
+  const [on, setOn] = useState(soundOn);
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      onClick={() => {
+        setSound(!on);
+        setOn(!on);
+      }}
+      className="press flex items-center justify-between rounded-card border border-line bg-panel px-4 py-3"
+    >
+      <span className="font-bold">Звуки в играх</span>
+      <span className={`relative h-7 w-12 rounded-full transition-colors ${on ? 'bg-win' : 'bg-line'}`}>
+        <span className={`absolute top-1 size-5 rounded-full bg-fg transition-all ${on ? 'left-6' : 'left-1'}`} />
+      </span>
+    </button>
+  );
+}
 
 const time = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
@@ -133,6 +156,8 @@ export function Profile() {
       </section>
 
       <Orders />
+
+      <SoundSwitch />
 
       <section className="flex flex-col gap-2">
         <div className="eyebrow px-1">История билетов</div>

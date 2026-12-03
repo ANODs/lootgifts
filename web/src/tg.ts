@@ -1,3 +1,4 @@
+import { play } from './sound';
 // Thin, typed wrapper over window.Telegram.WebApp. Every call is optional so
 // the app also renders in a plain browser (market and games stay browsable).
 
@@ -86,14 +87,24 @@ function vibrate(p: number | number[]) {
  * Android clients, a plain browser) falls back to navigator.vibrate.
  */
 export const haptic = {
+  /** Raw vibration, no sound. The named helpers below also play a matching sound. */
   impact(style: Impact = 'light') {
     const h = tg?.HapticFeedback;
     if (h) h.impactOccurred(style);
     else vibrate(VIBRATE[style]);
   },
-  tap: () => haptic.impact('light'),
-  soft: () => haptic.impact('soft'),
-  heavy: () => haptic.impact('heavy'),
+  tap: () => {
+    haptic.impact('light');
+    play('tap');
+  },
+  soft: () => {
+    haptic.impact('soft');
+    play('tick');
+  },
+  heavy: () => {
+    haptic.impact('heavy');
+    play('thud');
+  },
   select() {
     const h = tg?.HapticFeedback;
     if (h) h.selectionChanged();
@@ -103,11 +114,13 @@ export const haptic = {
     const h = tg?.HapticFeedback;
     if (h) h.notificationOccurred('success');
     else vibrate([40, 40]);
+    play('win');
   },
   error() {
     const h = tg?.HapticFeedback;
     if (h) h.notificationOccurred('error');
     else vibrate([50, 80, 50]);
+    play('lose');
   },
   warning() {
     const h = tg?.HapticFeedback;

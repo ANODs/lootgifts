@@ -7,6 +7,7 @@ import { formatTickets } from '@lootgifts/shared/pricing';
 import { api, ApiError } from '../api';
 import { getState, setState, useStore } from '../store';
 import { haptic } from '../tg';
+import { play } from '../sound';
 import { BetChips, Tickets } from '../ui';
 import { Fairness } from './Fairness';
 
@@ -82,7 +83,11 @@ export function Plinko() {
           setRecent((r) => [{ x: PLINKO_TABLES[risk][b.bin], at: now }, ...r].slice(0, 8));
           if (b.payout > 0) {
             setState((s) => ({ balance: s.balance + b.payout, lastCredit: { amount: b.payout, at: Date.now() } }));
-            if (PLINKO_TABLES[risk][b.bin] >= 200) haptic.success();
+            if (PLINKO_TABLES[risk][b.bin] >= 1000) {
+              haptic.success();
+              play('bigwin');
+            } else if (PLINKO_TABLES[risk][b.bin] >= 200) haptic.success();
+            else if (PLINKO_TABLES[risk][b.bin] >= 100) play('coin');
             else haptic.select();
           } else haptic.select();
         }
@@ -92,7 +97,10 @@ export function Plinko() {
       if (newest) {
         const row = Math.floor(Math.min(1, (now - newest.started) / BALL_MS) * (PLINKO_ROWS + 1));
         if (knocked.current.id !== newest.id || knocked.current.row !== row) {
-          if (knocked.current.id === newest.id && row <= PLINKO_ROWS) haptic.impact('soft');
+          if (knocked.current.id === newest.id && row <= PLINKO_ROWS) {
+            haptic.impact('soft');
+            play('knock');
+          }
           knocked.current = { id: newest.id, row };
         }
       }

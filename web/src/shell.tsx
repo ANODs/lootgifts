@@ -25,6 +25,16 @@ export const TABS: { id: Tab; label: string; icon: ReactNode }[] = [
     ),
   },
   {
+    id: 'cases',
+    label: 'Кейсы',
+    icon: (
+      <svg viewBox="0 0 24 24" className="size-[26px]" aria-hidden="true">
+        <path d="M3.5 8.5 12 4l8.5 4.5v7L12 20l-8.5-4.5z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
+        <path d="M3.5 8.5 12 13l8.5-4.5M12 13v7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
+      </svg>
+    ),
+  },
+  {
     id: 'market',
     label: 'Маркет',
     icon: (
@@ -92,7 +102,15 @@ function BalancePill() {
 export function TopBar() {
   const tab = useStore((s) => s.tab);
   const game = useStore((s) => s.game);
-  const title = game ? GAME_TITLES[game] : TABS.find((t) => t.id === tab)!.label;
+  const openCase = useStore((s) => s.openCase);
+  const builder = useStore((s) => s.builder);
+  const title = builder
+    ? 'Новый кейс'
+    : openCase
+      ? openCase.name
+      : game
+        ? GAME_TITLES[game]
+        : TABS.find((t) => t.id === tab)!.label;
   return (
     <header className="glass-bar fixed inset-x-0 top-0 z-40" style={{ paddingTop: 'var(--safe-top)' }}>
       <div className="mx-auto flex h-14 max-w-[520px] items-center justify-between gap-3 px-4">
@@ -154,14 +172,14 @@ export function Canvas({ panels }: { panels: Record<Tab, ReactNode> }) {
 
 // --- Dock ------------------------------------------------------------------------
 
-const SLOT = 60; // px per tab button
+const SLOT = 58; // px per tab button
 const PAD = 6; // px inside the glass
 const IND_W = 52;
 const IND_H = 46;
 
 export function Dock() {
   const tab = useStore((s) => s.tab);
-  const game = useStore((s) => s.game);
+  const game = useStore((s) => s.game !== null || s.openCase !== null || s.builder);
   const indicator = useRef<HTMLDivElement>(null);
   const icons = useRef<(HTMLSpanElement | null)[]>([]);
   const drag = useRef<{ startX: number; startP: number; lastX: number; lastT: number; moved: boolean } | null>(null);
@@ -271,19 +289,18 @@ export function Dock() {
   );
 }
 
-// --- Game page -------------------------------------------------------------------
+// --- Pages over the tabs -------------------------------------------------------
 
-/** A game slides in over the tabs; Back (Telegram's or Escape) slides it out. */
-export function GamePage({ render }: { render: (game: Game) => ReactNode }) {
-  const game = useStore((s) => s.game);
-  const [shown, setShown] = useState<Game | null>(game);
+/** A page that slides in over the tabs; Back (Telegram's or Escape) slides it out. */
+export function Page<T>({ value, onClose, z = 20, render }: { value: T | null; onClose: () => void; z?: number; render: (v: T) => ReactNode }) {
+  const [shown, setShown] = useState<T | null>(value);
   const [leaving, setLeaving] = useState(false);
 
   useEffect(() => {
-    if (game) {
-      setShown(game);
+    if (value !== null) {
+      setShown(value);
       setLeaving(false);
-    } else if (shown) {
+    } else if (shown !== null) {
       setLeaving(true);
       const t = setTimeout(() => {
         setShown(null);
@@ -291,15 +308,16 @@ export function GamePage({ render }: { render: (game: Game) => ReactNode }) {
       }, 260);
       return () => clearTimeout(t);
     }
-  }, [game]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useBack(game !== null, () => setState({ game: null }));
+  useBack(value !== null, onClose);
 
-  if (!shown) return null;
+  if (shown === null) return null;
   return (
     <div
-      className="fixed inset-0 z-20 overflow-y-auto overscroll-contain bg-ink"
+      className="fixed inset-0 overflow-y-auto overscroll-contain bg-ink"
       style={{
+        zIndex: z,
         paddingTop: 'calc(var(--safe-top) + 56px + 12px)',
         paddingBottom: 'calc(var(--safe-bottom) + 28px)',
         animation: leaving ? 'slide-out 260ms ease-in forwards' : 'slide-in 300ms cubic-bezier(.2,.8,.2,1)',
@@ -308,4 +326,9 @@ export function GamePage({ render }: { render: (game: Game) => ReactNode }) {
       <div className="mx-auto flex max-w-[520px] flex-col gap-4 px-4">{render(shown)}</div>
     </div>
   );
+}
+
+export function GamePage({ render }: { render: (game: Game) => ReactNode }) {
+  const game = useStore((s) => s.game);
+  return <Page value={game} onClose={() => setState({ game: null })} render={render} />;
 }

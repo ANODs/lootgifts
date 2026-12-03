@@ -6,6 +6,9 @@ import type {
   LuckyResponse,
   MarketResponse,
   OrdersResponse,
+  CaseCard,
+  CaseOpenResponse,
+  CasesResponse,
   MinesView,
   PlinkoResponse,
   PokerResponse,
@@ -14,6 +17,7 @@ import type {
 } from '@lootgifts/shared/api';
 import type { FairRotation, FairState } from '@lootgifts/shared/fair';
 import type { RouletteBet } from '@lootgifts/shared/roulette';
+import type { CaseItemDef } from '@lootgifts/shared/cases';
 import type { GramTopup, TopupOptions, TopupStatus } from '@lootgifts/shared/topup';
 import { tg } from './tg';
 
@@ -70,7 +74,7 @@ export interface Me {
 }
 
 export interface Round {
-  game: 'roulette' | 'poker' | 'mines' | 'plinko';
+  game: 'roulette' | 'poker' | 'mines' | 'plinko' | 'case';
   nonce: number;
   clientSeed: string;
   serverSeedHash: string;
@@ -139,6 +143,13 @@ export const api = {
     request<PlinkoResponse>('/api/plinko/drop', { method: 'POST', body: JSON.stringify({ bet, risk }) }),
   liveBet: (game: 'roulette' | 'honeypot', amount: number, color?: string) =>
     request<{ balance: number }>(`/api/live/${game}/bet`, { method: 'POST', body: JSON.stringify({ amount, color }) }),
+  cases: () => request<CasesResponse>('/api/cases'),
+  getCase: (id: string) => request<CaseCard>(`/api/cases/${encodeURIComponent(id)}`),
+  createCase: (name: string, items: CaseItemDef[]) =>
+    request<CaseCard>('/api/cases', { method: 'POST', body: JSON.stringify({ name, items }) }),
+  openCase: (id: string, key: string) =>
+    request<CaseOpenResponse>(`/api/cases/${encodeURIComponent(id)}/open`, { method: 'POST', body: JSON.stringify({ key }) }),
+  hideCase: (id: string) => request<{ ok: boolean }>(`/api/cases/${encodeURIComponent(id)}/hide`, { method: 'POST' }),
   topupOptions: () => request<TopupOptions>('/api/topup/options'),
   starsInvoice: (packId: string) =>
     request<{ link: string }>('/api/topup/stars', { method: 'POST', body: JSON.stringify({ packId }) }),

@@ -27,6 +27,7 @@ async function verify(round: Round, serverSeed: string): Promise<boolean> {
   if ((await sha256Hex(serverSeed)) !== round.serverSeedHash) return false;
   const rng = await roundRandom(serverSeed, round.clientSeed, round.nonce);
   if (round.game === 'roulette') return (await rng.int(37)) === round.result.pocket;
+  if (round.game === 'case') return (await rng.int(1_000_000)) === round.result.roll;
   if (round.game === 'mines') {
     const layout = (await shuffled(rng, 25, Number(round.result.mines))).sort((a, b) => a - b);
     return JSON.stringify(layout) === JSON.stringify(round.result.layout);
@@ -142,7 +143,9 @@ export function Fairness({ open, onClose }: { open: boolean; onClose: () => void
                       ? `Рулетка · ${r.result.pocket}`
                       : r.game === 'mines'
                         ? `Мины · ${r.payout > 0 ? 'забрал' : 'взрыв'}`
-                        : r.game === 'plinko'
+                        : r.game === 'case'
+                          ? 'Кейс'
+                          : r.game === 'plinko'
                           ? `Плинко · лунка ${String(r.result.bin)}`
                           : `Покер · ${String(r.result.rank)}`}
                     <span className="num text-muted"> · раунд {r.nonce}</span>

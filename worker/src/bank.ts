@@ -11,6 +11,10 @@ import type {
   LuckyResponse,
   MarketResponse,
   OrderStatus,
+  CaseCard,
+  CaseItemView,
+  CaseOpenResponse,
+  CasesResponse,
   MinesView,
   PlinkoResponse,
   PokerHandView,
@@ -32,6 +36,16 @@ import {
   type PlinkoRisk,
 } from '@lootgifts/shared/modes';
 import { LUCKY_DEFAULTS, luckyQuote, ROLL_SPACE } from '@lootgifts/shared/luckyBuy';
+import {
+  authorShare,
+  casePrice,
+  CASE_RTP_OURS_BPS,
+  CASE_RTP_USER_BPS,
+  pickItem,
+  PPM,
+  validateCase,
+  type CaseItemDef,
+} from '@lootgifts/shared/cases';
 import { toMicros } from '@lootgifts/shared/pricing';
 import { maxGramMicros, microsToDecimal, SNAPSHOT_KEY, toItem, type Snapshot } from './catalog';
 import type { Env } from './env';
@@ -188,6 +202,31 @@ CREATE TABLE IF NOT EXISTS mines_games (
   ts          INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS mines_open ON mines_games(user_id, status);
+CREATE TABLE IF NOT EXISTS cases (
+  id          TEXT    PRIMARY KEY,
+  author_id   INTEGER,                    -- null: the house's own case
+  name        TEXT    NOT NULL,
+  items       TEXT    NOT NULL,           -- JSON CaseItemDef[]
+  opens       INTEGER NOT NULL DEFAULT 0,
+  status      TEXT    NOT NULL DEFAULT 'active',
+  created_at  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS cases_list ON cases(status, opens);
+CREATE TABLE IF NOT EXISTS case_opens (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id     INTEGER NOT NULL,
+  key         TEXT    NOT NULL,
+  case_id     TEXT    NOT NULL,
+  item        INTEGER NOT NULL,
+  roll        INTEGER NOT NULL,
+  price       INTEGER NOT NULL,
+  order_id    TEXT,
+  nonce       INTEGER NOT NULL,
+  client_seed TEXT    NOT NULL,
+  seed_hash   TEXT    NOT NULL,
+  ts          INTEGER NOT NULL,
+  UNIQUE (user_id, key)
+);
 `;
 
 const ACTIVE = `('queued','bought','sending')`;
@@ -881,6 +920,168 @@ export class Bank extends DurableObject<Env> {
     }
   }
 
+  // --- Cases --------------------------------------------------------------
+
+  /** Today's view of a case: prize values from the market, price, and whether it can be opened. */
+  private caseCard(r: Row, s: Snapshot | null): CaseCard {
+    const defs = JSON.parse(String(r.items)) as CaseItemDef[];
+    const authorId = r.author_id === null ? null : Number(r.author_id);
+    const rtp = authorId === null ? CASE_RTP_OURS_BPS : CASE_RTP_USER_BPS;
+    let inStock = !!s && r.status === 'active';
+    const nowSec = Math.floor(Date.now() / 1000);
+    const items: CaseItemView[] = defs.map((d) => {
+      if (d.kind === 'tickets') {
+        return { kind: 'tickets', chance: d.chance, value: d.amount, name: `${d.amount.toLocaleString('ru-RU')} билетов`, image: null, slug: null, collectionId: null, amount: d.amount };
+      }
+      const snap = s?.items.find((x) => x.id === d.collectionId);
+      if (!snap || !s) {
+        inStock = false;
+        return { kind: 'gift', chance: d.chance, value: 0, name: 'Нет на рынке', image: null, slug: null, collectionId: d.collectionId, amount: null };
+      }
+      const it = toItem(s, snap, this.env);
+      if (inStock) {
+        try {
+          this.quote(d.collectionId, nowSec);
+        } catch {
+          inStock = false; // the fund cannot pay for this gift right now
+        }
+      }
+      return { kind: 'gift', chance: d.chance, value: it.priceTickets, name: it.name, image: it.image, slug: it.slug, collectionId: d.collectionId, amount: null };
+    });
+    const price = items.every((i) => i.value > 0) ? casePrice(defs, items.map((i) => i.value), rtp) : 0;
+    const author = authorId === null ? null : { id: authorId, name: String(this.userRow(authorId)?.first_name ?? 'Игрок') };
+    return { id: String(r.id), name: String(r.name), author, price, rtp, opens: Number(r.opens), inStock: inStock && price > 0, items };
+  }
+
+  listCases(userId: number): CasesResponse {
+    const s = this.snapshot();
+    const card = (r: Row) => this.caseCard(r, s);
+    const ours = this.sql.exec(`SELECT * FROM cases WHERE author_id IS NULL AND status = 'active' ORDER BY created_at`).toArray().map(card);
+    const popular = this.sql
+      .exec(`SELECT * FROM cases WHERE author_id IS NOT NULL AND status = 'active' ORDER BY opens DESC, created_at DESC LIMIT 30`)
+      .toArray()
+      .map(card);
+    const mine = this.sql.exec(`SELECT * FROM cases WHERE author_id = ? AND status = 'active' ORDER BY created_at DESC`, userId).toArray().map(card);
+    return { ours, popular, mine };
+  }
+
+  getCase(id: string): CaseCard | null {
+    const r = this.sql.exec('SELECT * FROM cases WHERE id = ?', id).toArray()[0];
+    return r ? this.caseCard(r, this.snapshot()) : null;
+  }
+
+  createCase(authorId: number | null, name: string, items: CaseItemDef[]): Placed<CaseCard> {
+    const err = validateCase(name, items);
+    if (err) return { ok: false, code: 'bad_stake', message: err };
+    const s = this.snapshot();
+    for (const i of items) {
+      if (i.kind === 'gift' && !s?.items.some((x) => x.id === i.collectionId)) {
+        return { ok: false, code: 'not_found', message: 'Одного из подарков сейчас нет на рынке.' };
+      }
+    }
+    if (authorId !== null) {
+      if (!this.userRow(authorId)) return { ok: false, code: 'no_user', message: 'Войдите заново.' };
+      const n = Number(this.sql.exec(`SELECT COUNT(*) AS n FROM cases WHERE author_id = ? AND status = 'active'`, authorId).one().n);
+      if (n >= 5) return { ok: false, code: 'bad_stake', message: 'Можно держать до 5 своих кейсов. Скройте один из старых.' };
+    }
+    const id = randomId(8);
+    const clean = items.map((i) =>
+      i.kind === 'gift' ? { kind: 'gift', collectionId: i.collectionId, chance: i.chance } : { kind: 'tickets', amount: i.amount, chance: i.chance },
+    );
+    this.sql.exec(
+      'INSERT INTO cases (id, author_id, name, items, created_at) VALUES (?, ?, ?, ?, ?)',
+      id,
+      authorId,
+      name.trim(),
+      JSON.stringify(clean),
+      Math.floor(Date.now() / 1000),
+    );
+    return { ok: true, value: this.getCase(id)! };
+  }
+
+  hideCase(userId: number | null, id: string): boolean {
+    const r = this.sql.exec('SELECT author_id FROM cases WHERE id = ?', id).toArray()[0];
+    if (!r || (userId !== null && Number(r.author_id) !== userId)) return false;
+    this.sql.exec(`UPDATE cases SET status = 'hidden' WHERE id = ?`, id);
+    return true;
+  }
+
+  async openCase(userId: number, caseId: string, key: string): Promise<Placed<CaseOpenResponse>> {
+    const prev = this.sql.exec('SELECT * FROM case_opens WHERE user_id = ? AND key = ?', userId, key).toArray()[0];
+    if (prev) {
+      const card = this.getCase(String(prev.case_id))!;
+      const order = prev.order_id ? this.sql.exec('SELECT * FROM orders WHERE id = ?', prev.order_id).toArray()[0] : undefined;
+      return {
+        ok: true,
+        value: {
+          index: Number(prev.item),
+          roll: Number(prev.roll),
+          item: card.items[Number(prev.item)],
+          price: Number(prev.price),
+          balance: this.me(userId)?.balance ?? 0,
+          order: order ? this.toOrder(order) : null,
+          proof: { nonce: Number(prev.nonce), clientSeed: String(prev.client_seed), serverSeedHash: String(prev.seed_hash) },
+        },
+      };
+    }
+    const row = this.sql.exec('SELECT * FROM cases WHERE id = ?', caseId).toArray()[0];
+    if (!row) return { ok: false, code: 'not_found', message: 'Кейс не найден.' };
+    const card = this.caseCard(row, this.snapshot());
+    if (!card.inStock) return { ok: false, code: 'out_of_stock', message: 'Кейс сейчас недоступен: призовой фонд пополняется.' };
+    const user = this.userRow(userId);
+    if (!user) return { ok: false, code: 'no_user', message: 'Войдите заново.' };
+    if (Number(user.balance) < card.price) return { ok: false, code: 'no_funds', message: 'Не хватает билетов.' };
+
+    await this.ensureFair(userId);
+    const round = this.takeRound(userId);
+    const roll = await (await roundRandom(round.serverSeed, round.proof.clientSeed, round.proof.nonce)).int(PPM);
+    const defs = JSON.parse(String(row.items)) as CaseItemDef[];
+    const index = pickItem(defs, roll);
+    const item = card.items[index];
+    const nowSec = Math.floor(Date.now() / 1000);
+    try {
+      const out = this.ctx.storage.transactionSync(() => {
+        const ref = `case:${userId}:${key}`;
+        let r = this.applyInTx(userId, -card.price, 'game_bet', ref, `Кейс «${card.name}»`, nowSec);
+        let orderId: string | null = null;
+        if (item.kind === 'tickets') {
+          r = this.applyInTx(userId, item.value, 'game_win', `${ref}:win`, `Кейс «${card.name}»: ${item.name}`, nowSec);
+        } else {
+          const q = this.quote(item.collectionId!, nowSec);
+          // The order is worth the prize: if the gift cannot be bought, its value comes back.
+          orderId = this.insertOrder(userId, 'case', key, q, item.value, nowSec);
+        }
+        if (card.author && card.author.id !== userId) {
+          const share = authorShare(card.price);
+          if (share > 0) this.applyInTx(card.author.id, share, 'author', `${ref}:author`, `Ваш кейс «${card.name}» открыли`, nowSec);
+        }
+        this.sql.exec('UPDATE cases SET opens = opens + 1 WHERE id = ?', caseId);
+        this.sql.exec(
+          `INSERT INTO case_opens (user_id, key, case_id, item, roll, price, order_id, nonce, client_seed, seed_hash, ts)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          userId,
+          key,
+          caseId,
+          index,
+          roll,
+          card.price,
+          orderId,
+          round.proof.nonce,
+          round.proof.clientSeed,
+          round.proof.serverSeedHash,
+          nowSec,
+        );
+        this.recordRound(userId, 'case', round.proof, card.price, item.kind === 'tickets' ? item.value : item.value, { caseId, index, roll }, nowSec);
+        return { balance: r.balance, orderId };
+      });
+      if (out.orderId) this.kick();
+      const order = out.orderId ? this.toOrder(this.sql.exec('SELECT * FROM orders WHERE id = ?', out.orderId).one()) : null;
+      return { ok: true, value: { index, roll, item, price: card.price, balance: out.balance, order, proof: round.proof } };
+    } catch (e) {
+      return this.placeError(e);
+    }
+  }
+
   // --- Live tables (stakes and payouts; the tables keep their own state) ---
 
   /** Takes a live-table stake. The ref makes a retried call harmless. */
@@ -1094,7 +1295,7 @@ export class Bank extends DurableObject<Env> {
 
   private insertOrder(
     userId: number,
-    kind: 'buy' | 'lucky',
+    kind: 'buy' | 'lucky' | 'case',
     key: string,
     q: ReturnType<Bank['quote']>,
     priceTickets: number,

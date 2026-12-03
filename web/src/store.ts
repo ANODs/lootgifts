@@ -3,13 +3,17 @@
 import { useSyncExternalStore } from 'react';
 import type { ApiUser, PublicConfig } from '@lootgifts/shared/api';
 
-export type Tab = 'earn' | 'games' | 'market' | 'profile';
+export type Tab = 'earn' | 'games' | 'cases' | 'market' | 'profile';
 export type Game = 'roulette' | 'honeypot' | 'crash' | 'mines' | 'plinko' | 'poker';
 
 export interface State {
   tab: Tab;
   /** A game page open over the tabs. */
   game: Game | null;
+  /** A case page open over the tabs, with its name for the top bar. */
+  openCase: { id: string; name: string } | null;
+  /** The case builder page is open. */
+  builder: boolean;
   status: 'booting' | 'ready' | 'guest' | 'error';
   error: string | null;
   user: ApiUser | null;
@@ -25,6 +29,8 @@ export interface State {
 let state: State = {
   tab: 'earn',
   game: null,
+  openCase: null,
+  builder: false,
   status: 'booting',
   error: null,
   user: null,

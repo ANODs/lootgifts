@@ -8,7 +8,11 @@ import { Market } from './screens/Market';
 import { Profile } from './screens/Profile';
 import { setState, useStore, type Game, type Tab } from './store';
 import { askWriteAccess, initTelegram, installTapHaptics, tg } from './tg';
-import { Canvas, Dock, GamePage, TopBar } from './shell';
+import { unlockAudio } from './sound';
+import { Canvas, Dock, GamePage, Page, TopBar } from './shell';
+import { Cases } from './screens/Cases';
+import { CasePage } from './screens/CasePage';
+import { CaseBuilder } from './screens/CaseBuilder';
 import { TopupSheet } from './Topup';
 import { Honeypot } from './screens/Honeypot';
 import { Poker } from './screens/Poker';
@@ -24,9 +28,11 @@ async function boot() {
   booted = true;
   initTelegram();
   installTapHaptics();
+  unlockAudio();
   // Deep links: t.me/<bot>?startapp=market opens that tab.
   const start = tg?.initDataUnsafe.start_param ?? new URLSearchParams(location.search).get('startapp');
-  if (start && ['earn', 'games', 'market', 'profile'].includes(start)) setState({ tab: start as Tab });
+  if (start && ['earn', 'games', 'cases', 'market', 'profile'].includes(start)) setState({ tab: start as Tab });
+  if (start?.startsWith('case_')) setState({ tab: 'cases', openCase: { id: start.slice(5), name: 'Кейс' } });
   if (start && ['roulette', 'honeypot', 'crash', 'mines', 'plinko', 'poker'].includes(start)) {
     setState({ tab: 'games', game: start as Game });
   }
@@ -54,6 +60,16 @@ async function boot() {
   }
 }
 
+function BuilderPage() {
+  const builder = useStore((s) => s.builder);
+  return <Page value={builder ? true : null} z={21} onClose={() => setState({ builder: false })} render={() => <CaseBuilder />} />;
+}
+
+function OpenCasePage() {
+  const openCase = useStore((s) => s.openCase);
+  return <Page value={openCase?.id ?? null} z={22} onClose={() => setState({ openCase: null })} render={(id) => <CasePage key={id} id={id} />} />;
+}
+
 function App() {
   const status = useStore((s) => s.status);
   const error = useStore((s) => s.error);
@@ -64,7 +80,7 @@ function App() {
 
   return (
     <>
-      <Canvas panels={{ earn: <Earn />, games: <Games />, market: <Market />, profile: <Profile /> }} />
+      <Canvas panels={{ earn: <Earn />, games: <Games />, cases: <Cases />, market: <Market />, profile: <Profile /> }} />
       <GamePage
         render={(g) =>
           g === 'roulette' ? (
@@ -82,6 +98,8 @@ function App() {
           )
         }
       />
+      <BuilderPage />
+      <OpenCasePage />
       <TopBar />
       <Dock />
       <TopupSheet />
