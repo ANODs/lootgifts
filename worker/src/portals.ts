@@ -95,6 +95,9 @@ export const portals = {
     return (await call<{ results: PortalsNft[] }>(env, `/nfts/search?${q}`)).results;
   },
 
+  /** A fresh deposit id: GRAM sent to the deposit wallet with it as the comment lands on our balance. */
+  deposit: (env: Env) => call<{ id: string }>(env, '/deposits', { method: 'POST', body: '{}' }),
+
   buy: (env: Env, id: string, price: string) =>
     call<BuyResult>(env, '/nfts', { method: 'POST', body: JSON.stringify({ nft_details: [{ id, price }] }) }),
 

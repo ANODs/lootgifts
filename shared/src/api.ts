@@ -17,6 +17,7 @@ export interface PublicConfig {
   lucky: LuckyParams;
   /** AdsGram block ids; empty string until the platform is approved. */
   adsgram: { rewardBlockId: string; taskBlockId: string };
+  games: GameLimits;
 }
 
 export interface AuthResponse {
@@ -41,6 +42,7 @@ export type LedgerKind =
   | 'market_buy'
   | 'lucky_buy'
   | 'refund'
+  | 'topup'
   | 'admin';
 
 export interface LedgerEntry {
@@ -131,4 +133,43 @@ export interface MarketResponse {
 export interface ApiError {
   error: string;
   message?: string;
+}
+
+// --- Games -------------------------------------------------------------
+
+/** Enough to recompute a round once the server seed is revealed. */
+export interface RoundProof {
+  nonce: number;
+  clientSeed: string;
+  serverSeedHash: string;
+}
+
+export interface RouletteSpinResponse {
+  pocket: number;
+  staked: number;
+  /** Total returned, winning stakes included. */
+  payout: number;
+  balance: number;
+  proof: RoundProof;
+}
+
+export interface PokerHandView {
+  id: string;
+  bet: number;
+  /** Five cards 0–51 currently on the table. */
+  cards: number[];
+  /** Set once drawn. */
+  rank: import('./poker').HandRank | null;
+  payout: number | null;
+  proof: RoundProof;
+}
+
+export interface PokerResponse {
+  hand: PokerHandView | null;
+  balance: number;
+}
+
+export interface GameLimits {
+  minBet: number;
+  maxBet: number;
 }

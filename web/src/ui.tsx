@@ -39,10 +39,16 @@ export function BalanceStub() {
         </div>
       </div>
       <div className="perforation w-[2px] my-3" />
-      <div className="flex w-[88px] flex-col items-center justify-center gap-0.5 pr-3">
-        <TicketIcon className="size-7" />
-        <div className="text-[10px] font-extrabold tracking-[0.12em] uppercase opacity-70">Loot</div>
-      </div>
+      <button
+        type="button"
+        onClick={() => setState({ topupOpen: true })}
+        disabled={status !== 'ready'}
+        aria-label="Пополнить билеты"
+        className="press flex w-[88px] flex-col items-center justify-center gap-0.5 pr-3 disabled:opacity-60"
+      >
+        <span className="flex size-9 items-center justify-center rounded-full bg-ticket-ink text-xl font-extrabold text-ticket">+</span>
+        <span className="text-[10px] font-extrabold tracking-[0.12em] uppercase opacity-80">Пополнить</span>
+      </button>
       {credit && (
         <div
           key={credit.at}

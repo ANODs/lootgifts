@@ -1,7 +1,7 @@
 import { StrictMode, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import './styles.css';
-import { api } from './api';
+import { api, devInitData } from './api';
 import { Earn } from './screens/Earn';
 import { Games } from './screens/Games';
 import { Market } from './screens/Market';
@@ -9,6 +9,7 @@ import { Profile } from './screens/Profile';
 import { setState, useStore, type Tab } from './store';
 import { askWriteAccess, initTelegram, tg } from './tg';
 import { Dock } from './ui';
+import { TopupSheet } from './Topup';
 
 let booted = false;
 
@@ -25,7 +26,7 @@ async function boot() {
     .then((config) => setState({ config }))
     .catch(() => {});
 
-  if (!tg) {
+  if (!tg && !devInitData()) {
     setState({ status: 'guest' });
     return;
   }
@@ -70,6 +71,7 @@ function App() {
         {tab === 'profile' && <Profile />}
       </main>
       <Dock />
+      <TopupSheet />
     </>
   );
 }

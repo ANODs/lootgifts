@@ -15,6 +15,8 @@ export interface State {
   /** Bumped after each credit so the balance can play its animation. */
   lastCredit: { amount: number; at: number } | null;
   config: PublicConfig | null;
+  /** The ticket top-up sheet is open. */
+  topupOpen: boolean;
 }
 
 let state: State = {
@@ -26,6 +28,7 @@ let state: State = {
   adsToday: 0,
   lastCredit: null,
   config: null,
+  topupOpen: false,
 };
 
 const listeners = new Set<() => void>();

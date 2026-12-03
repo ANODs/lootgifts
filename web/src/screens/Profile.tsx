@@ -78,6 +78,7 @@ const KIND_LABEL: Record<LedgerKind, string> = {
   market_buy: 'Маркет',
   lucky_buy: 'Лаки-бай',
   refund: 'Возврат',
+  topup: 'Пополнение',
   admin: 'Корректировка',
 };
 

@@ -13,6 +13,8 @@ export interface Snapshot {
   gramUsd: string;
   /** Portals fee for sending one gift to Telegram, GRAM. */
   withdrawalFee: string;
+  /** Portals wallet that takes GRAM deposits (the comment says whose). */
+  depositWallet?: string;
   items: { id: string; slug: string; name: string; floor: string; supply: number; isNew: boolean }[];
 }
 

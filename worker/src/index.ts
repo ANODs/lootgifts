@@ -5,15 +5,17 @@ import { readSession, safeEqual, signSession, verifyInitData } from './crypto';
 import { bank, int, type Env } from './env';
 import { readMarket, syncMarket } from './market';
 import { handleUpdate, setupBot } from './telegram';
+import { scanGramTopups, startGramTopup, starsInvoice, topupOptions } from './topup';
+import type { RouletteBet } from '@lootgifts/shared/roulette';
 
 export { Bank } from './bank';
 
-const DEV_ORIGINS = ['http://localhost:5173', 'http://127.0.0.1:5173'];
 
 function corsHeaders(env: Env, req: Request): Record<string, string> {
   const origin = req.headers.get('Origin') ?? '';
-  const allowed = [new URL(env.WEB_URL).origin, ...DEV_ORIGINS];
-  if (!allowed.includes(origin)) return {};
+  // Sessions travel as Bearer tokens, not cookies, so letting local dev servers in exposes nothing.
+  const local = /^http:\/\/(localhost|127\.0\.0\.1):\d{2,5}$/.test(origin);
+  if (origin !== new URL(env.WEB_URL).origin && !local) return {};
   return {
     'Access-Control-Allow-Origin': origin,
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
@@ -52,6 +54,7 @@ function publicConfig(env: Env): PublicConfig {
     welcomeTickets: int(env.WELCOME_TICKETS, 50),
     lucky: LUCKY_DEFAULTS,
     adsgram: { rewardBlockId: env.ADSGRAM_REWARD_BLOCK, taskBlockId: env.ADSGRAM_TASK_BLOCK },
+    games: { minBet: int(env.GAME_MIN_BET, 10), maxBet: int(env.GAME_MAX_BET, 1000) },
   };
 }
 
@@ -177,6 +180,61 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
     return json(r, r.ok ? 200 : 429);
   }
 
+  // --- Games ---
+  if (path === '/api/fair' && method === 'GET') {
+    return json(await bank(env).fairState(uid));
+  }
+  if (path === '/api/fair/rotate' && method === 'POST') {
+    const b = await req.json<{ clientSeed?: string }>().catch(() => ({}) as { clientSeed?: string });
+    const r = await bank(env).rotateSeed(uid, b.clientSeed);
+    return r.ok ? json(r.value) : fail(r.code, 409, r.message);
+  }
+  if (path === '/api/rounds' && method === 'GET') {
+    return json({ rounds: await bank(env).rounds(uid) });
+  }
+  if (path === '/api/roulette/spin' && method === 'POST') {
+    const b = await req.json<{ bets?: RouletteBet[] }>().catch(() => ({}) as { bets?: RouletteBet[] });
+    const r = await bank(env).spinRoulette(uid, b.bets ?? []);
+    return r.ok ? json(r.value) : fail(r.code, r.code === 'no_funds' ? 402 : 409, r.message);
+  }
+  if (path === '/api/poker' && method === 'GET') {
+    return json(await bank(env).pokerActive(uid));
+  }
+  if (path === '/api/poker/deal' && method === 'POST') {
+    const b = await req.json<{ bet?: number }>().catch(() => ({}) as { bet?: number });
+    const r = await bank(env).pokerDeal(uid, Number(b.bet));
+    return r.ok ? json(r.value) : fail(r.code, r.code === 'no_funds' ? 402 : 409, r.message);
+  }
+  if (path === '/api/poker/draw' && method === 'POST') {
+    const b = await req
+      .json<{ handId?: string; hold?: boolean[] }>()
+      .catch(() => ({}) as { handId?: string; hold?: boolean[] });
+    const r = await bank(env).pokerDraw(uid, String(b.handId ?? ''), b.hold ?? []);
+    return r.ok ? json(r.value) : fail(r.code, 409, r.message);
+  }
+
+  // --- Top-ups ---
+  if (path === '/api/topup/options' && method === 'GET') {
+    return json(await topupOptions(env));
+  }
+  if (path === '/api/topup/stars' && method === 'POST') {
+    const b = await req.json<{ packId?: string }>().catch(() => ({}) as { packId?: string });
+    const link = await starsInvoice(env, uid, String(b.packId ?? ''));
+    return link ? json({ link }) : fail('bad_pack', 400);
+  }
+  if (path === '/api/topup/gram' && method === 'POST') {
+    const t = await startGramTopup(env, uid);
+    return t ? json(t) : fail('unavailable', 503, 'Пополнение GRAM временно недоступно.');
+  }
+  if (path.startsWith('/api/topup/gram/') && method === 'GET') {
+    const id = path.slice('/api/topup/gram/'.length);
+    ctx.waitUntil(scanGramTopups(env).catch((e) => console.error('scan', e)));
+    const s = await bank(env).topupStatus(uid, id);
+    if (!s) return fail('not_found', 404);
+    const me = await bank(env).me(uid);
+    return json({ ...s, balance: me?.balance ?? 0 });
+  }
+
   if (path === '/api/orders' && method === 'GET') {
     return json({ orders: await bank(env).orders(uid) });
   }
@@ -222,6 +280,7 @@ export default {
 
   async scheduled(_event, env, ctx) {
     ctx.waitUntil(syncMarket(env).catch((e) => console.error('market sync', e)));
+    ctx.waitUntil(scanGramTopups(env, true).catch((e) => console.error('gram scan', e)));
     ctx.waitUntil(
       bank(env)
         .ensureAlarm()

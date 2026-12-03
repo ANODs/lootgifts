@@ -15,6 +15,8 @@ interface TgWebApp {
   disableVerticalSwipes?(): void;
   openTelegramLink(url: string): void;
   requestWriteAccess?(cb?: (allowed: boolean) => void): void;
+  openInvoice?(url: string, cb?: (status: 'paid' | 'cancelled' | 'failed' | 'pending') => void): void;
+  openLink?(url: string): void;
   HapticFeedback?: {
     impactOccurred(style: 'light' | 'medium' | 'heavy' | 'rigid' | 'soft'): void;
     notificationOccurred(type: 'error' | 'success' | 'warning'): void;

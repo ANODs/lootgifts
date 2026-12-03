@@ -41,6 +41,13 @@ ADSGRAM_TASK_BLOCK = ""
 ORDERS_ENABLED = "0"
 # Orders open by themselves at this moment (20:45 MSK, 11 minutes after write access starts).
 ORDERS_OPEN_AT = "2026-12-01T17:45:00Z"
+# Games: stake per round in tickets. The largest single win is 800x (royal flush).
+GAME_MIN_BET = "10"
+GAME_MAX_BET = "1000"
+# Top-ups: tickets per Telegram Star (a Star nets the bot about $0.013 = 130 tickets),
+# and the share kept on GRAM top-ups in basis points.
+TICKETS_PER_STAR = "100"
+TOPUP_FEE_BPS = "500"
 # Prize fund guards: GRAM all orders may spend per UTC day, and how far above
 # the quoted floor an order may still buy (basis points; must stay below PRICE_BUFFER_BPS).
 MAX_GRAM_PER_DAY = "20"

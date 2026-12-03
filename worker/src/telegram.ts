@@ -1,8 +1,9 @@
 // Bot API: webhook handling and one-time setup.
 
 import { bank, type Env } from './env';
+import { answerPreCheckout, creditStarsPayment, type PreCheckout, type SuccessfulPayment } from './topup';
 
-async function botCall<T = unknown>(env: Env, method: string, body: unknown): Promise<T> {
+export async function botCall<T = unknown>(env: Env, method: string, body: unknown): Promise<T> {
   const res = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/${method}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -41,7 +42,9 @@ interface Update {
     chat: { id: number; type: string };
     from?: { id: number; first_name: string; language_code?: string };
     text?: string;
+    successful_payment?: SuccessfulPayment;
   };
+  pre_checkout_query?: PreCheckout;
 }
 
 const WELCOME =
@@ -51,7 +54,9 @@ const WELCOME =
   'Жми кнопку ниже 👇';
 
 export async function handleUpdate(env: Env, update: Update): Promise<void> {
+  if (update.pre_checkout_query) return answerPreCheckout(env, update.pre_checkout_query);
   const msg = update.message;
+  if (msg?.successful_payment && msg.from) return creditStarsPayment(env, msg.from, msg.successful_payment);
   if (!msg?.text || msg.chat.type !== 'private') return;
   const [command, param] = msg.text.trim().split(/\s+/, 2);
   if (command === '/start' || command === '/app') {
@@ -74,7 +79,7 @@ export async function setupBot(env: Env, origin: string) {
   await botCall(env, 'setWebhook', {
     url: webhook,
     secret_token: env.WEBHOOK_SECRET,
-    allowed_updates: ['message'],
+    allowed_updates: ['message', 'pre_checkout_query'],
     drop_pending_updates: true,
   });
   await botCall(env, 'setChatMenuButton', {

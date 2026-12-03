@@ -6,8 +6,13 @@ import type {
   LuckyResponse,
   MarketResponse,
   OrdersResponse,
+  PokerResponse,
   PublicConfig,
+  RouletteSpinResponse,
 } from '@lootgifts/shared/api';
+import type { FairRotation, FairState } from '@lootgifts/shared/fair';
+import type { RouletteBet } from '@lootgifts/shared/roulette';
+import type { GramTopup, TopupOptions, TopupStatus } from '@lootgifts/shared/topup';
 import { tg } from './tg';
 
 const BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') ?? '';
@@ -24,6 +29,11 @@ export class ApiError extends Error {
 }
 
 let token: string | null = null;
+
+/** Local development only: initData signed with the local test bot token. Never in a production build. */
+export function devInitData(): string {
+  return import.meta.env.DEV ? ((import.meta.env.VITE_DEV_INIT_DATA as string | undefined) ?? '') : '';
+}
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(BASE + path, {
@@ -51,6 +61,17 @@ export interface Me {
   writeOk: boolean;
 }
 
+export interface Round {
+  game: 'roulette' | 'poker';
+  nonce: number;
+  clientSeed: string;
+  serverSeedHash: string;
+  bet: number;
+  payout: number;
+  result: Record<string, unknown>;
+  ts: number;
+}
+
 export interface AdStart {
   ok: boolean;
   reason?: 'cap' | 'cooldown' | 'no_user';
@@ -61,10 +82,11 @@ export interface AdStart {
 export const api = {
   hasSession: () => token !== null,
   async login(): Promise<AuthResponse | null> {
-    if (!tg?.initData) return null;
+    const initData = tg?.initData || devInitData();
+    if (!initData) return null;
     const r = await request<AuthResponse>('/api/auth', {
       method: 'POST',
-      body: JSON.stringify({ initData: tg.initData }),
+      body: JSON.stringify({ initData }),
     });
     token = r.token;
     return r;
@@ -85,6 +107,21 @@ export const api = {
   adClaim: () => request<{ credited: boolean; balance: number }>('/api/ads/claim', { method: 'POST' }),
   orders: () => request<OrdersResponse>('/api/orders'),
   writeAccess: () => request<{ ok: boolean }>('/api/me/write-access', { method: 'POST' }),
+  fair: () => request<FairState>('/api/fair'),
+  rotateSeed: (clientSeed?: string) =>
+    request<FairRotation>('/api/fair/rotate', { method: 'POST', body: JSON.stringify({ clientSeed }) }),
+  rounds: () => request<{ rounds: Round[] }>('/api/rounds'),
+  spin: (bets: RouletteBet[]) =>
+    request<RouletteSpinResponse>('/api/roulette/spin', { method: 'POST', body: JSON.stringify({ bets }) }),
+  poker: () => request<PokerResponse>('/api/poker'),
+  deal: (bet: number) => request<PokerResponse>('/api/poker/deal', { method: 'POST', body: JSON.stringify({ bet }) }),
+  draw: (handId: string, hold: boolean[]) =>
+    request<PokerResponse>('/api/poker/draw', { method: 'POST', body: JSON.stringify({ handId, hold }) }),
+  topupOptions: () => request<TopupOptions>('/api/topup/options'),
+  starsInvoice: (packId: string) =>
+    request<{ link: string }>('/api/topup/stars', { method: 'POST', body: JSON.stringify({ packId }) }),
+  gramTopup: () => request<GramTopup>('/api/topup/gram', { method: 'POST' }),
+  gramStatus: (id: string) => request<TopupStatus>(`/api/topup/gram/${encodeURIComponent(id)}`),
   buy: (collectionId: string, key: string) =>
     request<BuyResponse>('/api/market/buy', { method: 'POST', body: JSON.stringify({ collectionId, key }) }),
   lucky: (collectionId: string, stake: number, key: string) =>

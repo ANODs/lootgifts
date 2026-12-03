@@ -27,6 +27,7 @@ export async function syncMarket(env: Env): Promise<{ items: number; fundGram: s
     updatedAt: Math.floor(Date.now() / 1000),
     gramUsd: config.usd_course,
     withdrawalFee: config.withdrawal_fee,
+    depositWallet: config.deposit_wallet,
     items,
   };
   const b = bank(env);

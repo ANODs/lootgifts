@@ -11,7 +11,15 @@ import type {
   LuckyResponse,
   MarketResponse,
   OrderStatus,
+  PokerHandView,
+  PokerResponse,
+  RoundProof,
+  RouletteSpinResponse,
 } from '@lootgifts/shared/api';
+import type { FairRotation, FairState } from '@lootgifts/shared/fair';
+import { roundRandom, sha256Hex, shuffled, toHex } from '@lootgifts/shared/fair';
+import { drawHand, evaluate, HAND_NAMES, PAYTABLE, type HandRank } from '@lootgifts/shared/poker';
+import { colorOf, roulettePayout, validBet, type RouletteBet } from '@lootgifts/shared/roulette';
 import { LUCKY_DEFAULTS, luckyQuote, ROLL_SPACE } from '@lootgifts/shared/luckyBuy';
 import { toMicros } from '@lootgifts/shared/pricing';
 import { maxGramMicros, microsToDecimal, SNAPSHOT_KEY, toItem, type Snapshot } from './catalog';
@@ -107,6 +115,55 @@ CREATE TABLE IF NOT EXISTS lucky (
 );
 `;
 
+const GAMES_SCHEMA = `
+CREATE TABLE IF NOT EXISTS fair (
+  user_id     INTEGER PRIMARY KEY,
+  server_seed TEXT    NOT NULL,
+  seed_hash   TEXT    NOT NULL,
+  client_seed TEXT    NOT NULL,
+  nonce       INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS rounds (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id     INTEGER NOT NULL,
+  game        TEXT    NOT NULL,
+  nonce       INTEGER NOT NULL,
+  client_seed TEXT    NOT NULL,
+  seed_hash   TEXT    NOT NULL,
+  bet         INTEGER NOT NULL,
+  payout      INTEGER NOT NULL,
+  result      TEXT    NOT NULL,
+  ts          INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS rounds_user ON rounds(user_id, id);
+CREATE TABLE IF NOT EXISTS poker_hands (
+  id          TEXT    PRIMARY KEY,
+  user_id     INTEGER NOT NULL,
+  bet         INTEGER NOT NULL,
+  deck        TEXT    NOT NULL,           -- JSON: 10 cards, 5 dealt + 5 spare
+  nonce       INTEGER NOT NULL,
+  client_seed TEXT    NOT NULL,
+  seed_hash   TEXT    NOT NULL,
+  final       TEXT,                       -- JSON: 5 cards after the draw
+  rank        TEXT,
+  payout      INTEGER,
+  ts          INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS poker_open ON poker_hands(user_id, final);
+CREATE TABLE IF NOT EXISTS topups (
+  id          TEXT    PRIMARY KEY,        -- Portals deposit id, put in the transfer comment
+  user_id     INTEGER NOT NULL,
+  method      TEXT    NOT NULL,           -- gram
+  status      TEXT    NOT NULL,           -- pending | credited | expired
+  amount      INTEGER,                    -- received, nano-GRAM
+  tickets     INTEGER,
+  tx_hash     TEXT    UNIQUE,
+  created_at  INTEGER NOT NULL,
+  updated_at  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS topups_pending ON topups(status, created_at);
+`;
+
 const ACTIVE = `('queued','bought','sending')`;
 
 type Row = Record<string, SqlStorageValue>;
@@ -162,6 +219,7 @@ export class Bank extends DurableObject<Env> {
     super(ctx, env);
     this.sql = ctx.storage.sql;
     this.sql.exec(SCHEMA);
+    this.sql.exec(GAMES_SCHEMA);
     // v2: whether the bot may message the user (they pressed Start or allowed it in the app).
     const cols = this.sql.exec(`SELECT name FROM pragma_table_info('users')`).toArray().map((r) => r.name);
     if (!cols.includes('write_ok')) this.sql.exec('ALTER TABLE users ADD COLUMN write_ok INTEGER NOT NULL DEFAULT 0');
@@ -379,6 +437,324 @@ export class Bank extends DurableObject<Env> {
   adStatus(userId: number, nowSec = Math.floor(Date.now() / 1000)) {
     const a = this.adRow(userId, nowSec);
     return { viewsToday: a.views, lastAt: a.lastAt };
+  }
+
+  // --- Provably fair games -----------------------------------------------
+
+  private gameLimits() {
+    const min = Number(this.env.GAME_MIN_BET ?? 10) || 10;
+    const max = Number(this.env.GAME_MAX_BET ?? 1000) || 1000;
+    return { min, max };
+  }
+
+  private async ensureFair(userId: number): Promise<Row> {
+    const r = this.sql.exec('SELECT * FROM fair WHERE user_id = ?', userId).toArray()[0];
+    if (r) return r;
+    const seed = toHex(crypto.getRandomValues(new Uint8Array(32)));
+    const hash = await sha256Hex(seed);
+    const client = toHex(crypto.getRandomValues(new Uint8Array(8)));
+    this.sql.exec(
+      'INSERT OR IGNORE INTO fair (user_id, server_seed, seed_hash, client_seed, nonce) VALUES (?, ?, ?, ?, 0)',
+      userId,
+      seed,
+      hash,
+      client,
+    );
+    return this.sql.exec('SELECT * FROM fair WHERE user_id = ?', userId).one();
+  }
+
+  /** Reads the seeds and claims the next nonce in one synchronous step, so no two rounds share it. */
+  private takeRound(userId: number) {
+    const f = this.sql.exec('SELECT * FROM fair WHERE user_id = ?', userId).one();
+    this.sql.exec('UPDATE fair SET nonce = nonce + 1 WHERE user_id = ?', userId);
+    return {
+      serverSeed: String(f.server_seed),
+      proof: { nonce: Number(f.nonce), clientSeed: String(f.client_seed), serverSeedHash: String(f.seed_hash) },
+    };
+  }
+
+  async fairState(userId: number): Promise<FairState> {
+    const f = await this.ensureFair(userId);
+    return { serverSeedHash: String(f.seed_hash), clientSeed: String(f.client_seed), nonce: Number(f.nonce) };
+  }
+
+  /** Reveals the current server seed and starts a new one. */
+  async rotateSeed(userId: number, clientSeed?: string): Promise<Placed<FairRotation>> {
+    await this.ensureFair(userId);
+    if (this.openHand(userId)) {
+      return { ok: false, code: 'bad_stake', message: 'Сначала доиграйте раздачу в видеопокере.' };
+    }
+    const seed = toHex(crypto.getRandomValues(new Uint8Array(32)));
+    const hash = await sha256Hex(seed);
+    const client = (clientSeed ?? '').trim().slice(0, 64) || toHex(crypto.getRandomValues(new Uint8Array(8)));
+    const old = this.sql.exec('SELECT * FROM fair WHERE user_id = ?', userId).one();
+    this.sql.exec(
+      'UPDATE fair SET server_seed = ?, seed_hash = ?, client_seed = ?, nonce = 0 WHERE user_id = ?',
+      seed,
+      hash,
+      client,
+      userId,
+    );
+    return {
+      ok: true,
+      value: {
+        revealedServerSeed: String(old.server_seed),
+        revealedServerSeedHash: String(old.seed_hash),
+        next: { serverSeedHash: hash, clientSeed: client, nonce: 0 },
+      },
+    };
+  }
+
+  private recordRound(
+    userId: number,
+    game: string,
+    proof: RoundProof,
+    bet: number,
+    payout: number,
+    result: unknown,
+    nowSec: number,
+  ) {
+    this.sql.exec(
+      `INSERT INTO rounds (user_id, game, nonce, client_seed, seed_hash, bet, payout, result, ts)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      userId,
+      game,
+      proof.nonce,
+      proof.clientSeed,
+      proof.serverSeedHash,
+      bet,
+      payout,
+      JSON.stringify(result),
+      nowSec,
+    );
+  }
+
+  rounds(userId: number, limit = 30) {
+    return this.sql
+      .exec('SELECT * FROM rounds WHERE user_id = ? ORDER BY id DESC LIMIT ?', userId, limit)
+      .toArray()
+      .map((r) => ({
+        game: String(r.game),
+        nonce: Number(r.nonce),
+        clientSeed: String(r.client_seed),
+        serverSeedHash: String(r.seed_hash),
+        bet: Number(r.bet),
+        payout: Number(r.payout),
+        result: JSON.parse(String(r.result)),
+        ts: Number(r.ts),
+      }));
+  }
+
+  async spinRoulette(userId: number, bets: RouletteBet[]): Promise<Placed<RouletteSpinResponse>> {
+    const user = this.userRow(userId);
+    if (!user) return { ok: false, code: 'no_user', message: 'Войдите заново.' };
+    if (!Array.isArray(bets) || bets.length === 0 || bets.length > 40 || !bets.every(validBet)) {
+      return { ok: false, code: 'bad_stake', message: 'Ставки не распознаны.' };
+    }
+    const staked = bets.reduce((s, b) => s + b.amount, 0);
+    const { min, max } = this.gameLimits();
+    if (staked < min || staked > max) {
+      return { ok: false, code: 'bad_stake', message: `Ставка за спин — от ${min} до ${max} билетов.` };
+    }
+    if (Number(user.balance) < staked) return { ok: false, code: 'no_funds', message: 'Не хватает билетов.' };
+
+    await this.ensureFair(userId);
+    const round = this.takeRound(userId);
+    const rng = await roundRandom(round.serverSeed, round.proof.clientSeed, round.proof.nonce);
+    const pocket = await rng.int(37);
+    const payout = roulettePayout(bets, pocket);
+    const nowSec = Math.floor(Date.now() / 1000);
+    try {
+      const balance = this.ctx.storage.transactionSync(() => {
+        const delta = payout - staked;
+        const r = this.applyInTx(
+          userId,
+          delta,
+          delta > 0 ? 'game_win' : 'game_bet',
+          `roulette:${userId}:${round.proof.serverSeedHash.slice(0, 12)}:${round.proof.nonce}`,
+          `Рулетка: ${pocket} ${({ green: 'зеро', red: 'красное', black: 'чёрное' } as const)[colorOf(pocket)]}`,
+          nowSec,
+        );
+        this.recordRound(userId, 'roulette', round.proof, staked, payout, { pocket, bets }, nowSec);
+        return r.balance;
+      });
+      return { ok: true, value: { pocket, staked, payout, balance, proof: round.proof } };
+    } catch (e) {
+      return this.placeError(e);
+    }
+  }
+
+  private openHand(userId: number): Row | undefined {
+    return this.sql
+      .exec('SELECT * FROM poker_hands WHERE user_id = ? AND final IS NULL ORDER BY ts DESC LIMIT 1', userId)
+      .toArray()[0];
+  }
+
+  private handView(h: Row): PokerHandView {
+    const deck = JSON.parse(String(h.deck)) as number[];
+    return {
+      id: String(h.id),
+      bet: Number(h.bet),
+      cards: h.final ? (JSON.parse(String(h.final)) as number[]) : deck.slice(0, 5),
+      rank: (h.rank as HandRank | null) ?? null,
+      payout: h.payout === null ? null : Number(h.payout),
+      proof: { nonce: Number(h.nonce), clientSeed: String(h.client_seed), serverSeedHash: String(h.seed_hash) },
+    };
+  }
+
+  pokerActive(userId: number): PokerResponse {
+    const h = this.openHand(userId);
+    return { hand: h ? this.handView(h) : null, balance: this.me(userId)?.balance ?? 0 };
+  }
+
+  async pokerDeal(userId: number, bet: number): Promise<Placed<PokerResponse>> {
+    const open = this.openHand(userId);
+    if (open) return { ok: true, value: { hand: this.handView(open), balance: this.me(userId)?.balance ?? 0 } };
+    const user = this.userRow(userId);
+    if (!user) return { ok: false, code: 'no_user', message: 'Войдите заново.' };
+    const { min, max } = this.gameLimits();
+    if (!Number.isSafeInteger(bet) || bet < min || bet > max) {
+      return { ok: false, code: 'bad_stake', message: `Ставка — от ${min} до ${max} билетов.` };
+    }
+    if (Number(user.balance) < bet) return { ok: false, code: 'no_funds', message: 'Не хватает билетов.' };
+
+    await this.ensureFair(userId);
+    const round = this.takeRound(userId);
+    const deck = await shuffled(await roundRandom(round.serverSeed, round.proof.clientSeed, round.proof.nonce), 52, 10);
+    const nowSec = Math.floor(Date.now() / 1000);
+    try {
+      const out = this.ctx.storage.transactionSync(() => {
+        // A second tap may have dealt while we were shuffling: keep the first hand.
+        const raced = this.openHand(userId);
+        if (raced) return { hand: raced, balance: Number(this.userRow(userId)!.balance) };
+        const id = randomId(9);
+        const r = this.applyInTx(userId, -bet, 'game_bet', `poker:${id}`, 'Видеопокер: ставка', nowSec);
+        this.sql.exec(
+          `INSERT INTO poker_hands (id, user_id, bet, deck, nonce, client_seed, seed_hash, ts)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          id,
+          userId,
+          bet,
+          JSON.stringify(deck),
+          round.proof.nonce,
+          round.proof.clientSeed,
+          round.proof.serverSeedHash,
+          nowSec,
+        );
+        return { hand: this.sql.exec('SELECT * FROM poker_hands WHERE id = ?', id).one(), balance: r.balance };
+      });
+      return { ok: true, value: { hand: this.handView(out.hand), balance: out.balance } };
+    } catch (e) {
+      return this.placeError(e);
+    }
+  }
+
+  pokerDraw(userId: number, handId: string, hold: boolean[]): Placed<PokerResponse> {
+    const h = this.sql
+      .exec('SELECT * FROM poker_hands WHERE id = ? AND user_id = ?', handId, userId)
+      .toArray()[0];
+    if (!h) return { ok: false, code: 'not_found', message: 'Раздача не найдена.' };
+    if (h.final) return { ok: true, value: { hand: this.handView(h), balance: this.me(userId)?.balance ?? 0 } };
+    if (!Array.isArray(hold) || hold.length !== 5) return { ok: false, code: 'bad_stake', message: 'Неверный выбор карт.' };
+    const deck = JSON.parse(String(h.deck)) as number[];
+    const final = drawHand(deck, hold.map(Boolean));
+    const rank = evaluate(final);
+    const bet = Number(h.bet);
+    const payout = bet * PAYTABLE[rank];
+    const nowSec = Math.floor(Date.now() / 1000);
+    const balance = this.ctx.storage.transactionSync(() => {
+      this.sql.exec(
+        'UPDATE poker_hands SET final = ?, rank = ?, payout = ? WHERE id = ?',
+        JSON.stringify(final),
+        rank,
+        payout,
+        handId,
+      );
+      const proof = { nonce: Number(h.nonce), clientSeed: String(h.client_seed), serverSeedHash: String(h.seed_hash) };
+      this.recordRound(userId, 'poker', proof, bet, payout, { deck, hold, final, rank }, nowSec);
+      if (payout > 0) {
+        return this.applyInTx(userId, payout, 'game_win', `poker:${handId}`, `Видеопокер: ${HAND_NAMES[rank]}`, nowSec)
+          .balance;
+      }
+      return Number(this.userRow(userId)!.balance);
+    });
+    const done = this.sql.exec('SELECT * FROM poker_hands WHERE id = ?', handId).one();
+    return { ok: true, value: { hand: this.handView(done), balance } };
+  }
+
+  // --- Top-ups -------------------------------------------------------------
+
+  private ensureUser(userId: number, firstName: string, nowSec: number) {
+    this.sql.exec(
+      `INSERT OR IGNORE INTO users (id, first_name, balance, created_at, seen_at) VALUES (?, ?, 0, ?, ?)`,
+      userId,
+      (firstName || 'Игрок').slice(0, 64),
+      nowSec,
+      nowSec,
+    );
+  }
+
+  /** Credits a paid Stars invoice once per Telegram charge id. */
+  creditStars(userId: number, firstName: string, stars: number, tickets: number, chargeId: string): ApplyResult {
+    const nowSec = Math.floor(Date.now() / 1000);
+    return this.ctx.storage.transactionSync(() => {
+      this.ensureUser(userId, firstName, nowSec);
+      return this.applyInTx(userId, tickets, 'topup', `stars:${chargeId}`, `Пополнение: ${stars} ⭐`, nowSec);
+    });
+  }
+
+  createGramTopup(userId: number, depositId: string): void {
+    const nowSec = Math.floor(Date.now() / 1000);
+    this.sql.exec(
+      `INSERT INTO topups (id, user_id, method, status, created_at, updated_at) VALUES (?, ?, 'gram', 'pending', ?, ?)`,
+      depositId,
+      userId,
+      nowSec,
+      nowSec,
+    );
+  }
+
+  /** Pending GRAM top-ups younger than a day; older ones are marked expired. */
+  pendingGramTopups(): { id: string; userId: number; createdAt: number }[] {
+    const nowSec = Math.floor(Date.now() / 1000);
+    this.sql.exec(
+      `UPDATE topups SET status = 'expired', updated_at = ? WHERE status = 'pending' AND created_at < ?`,
+      nowSec,
+      nowSec - 86_400,
+    );
+    return this.sql
+      .exec(`SELECT id, user_id, created_at FROM topups WHERE status = 'pending' ORDER BY created_at`)
+      .toArray()
+      .map((r) => ({ id: String(r.id), userId: Number(r.user_id), createdAt: Number(r.created_at) }));
+  }
+
+  topupStatus(userId: number, id: string) {
+    const r = this.sql.exec('SELECT * FROM topups WHERE id = ? AND user_id = ?', id, userId).toArray()[0];
+    return r ? { status: String(r.status), tickets: r.tickets === null ? null : Number(r.tickets) } : null;
+  }
+
+  /** Credits a GRAM transfer found on chain; the tx hash keeps it to once. */
+  creditGram(id: string, nanoGram: number, txHash: string, ticketsPerGram: number): ApplyResult | null {
+    const t = this.sql.exec(`SELECT * FROM topups WHERE id = ?`, id).toArray()[0];
+    if (!t || t.status === 'credited') return null;
+    const tickets = Math.floor((nanoGram / 1e9) * ticketsPerGram);
+    if (tickets <= 0) return null;
+    const nowSec = Math.floor(Date.now() / 1000);
+    const userId = Number(t.user_id);
+    const r = this.ctx.storage.transactionSync(() => {
+      this.sql.exec(
+        `UPDATE topups SET status = 'credited', amount = ?, tickets = ?, tx_hash = ?, updated_at = ? WHERE id = ?`,
+        nanoGram,
+        tickets,
+        txHash,
+        nowSec,
+        id,
+      );
+      return this.applyInTx(userId, tickets, 'topup', `gram:${txHash}`, `Пополнение: ${microsToDecimal(Math.floor(nanoGram / 1000))} GRAM`, nowSec);
+    });
+    const fund = Number(this.getKv('fund') ?? 0);
+    this.setKv('fund', String(fund + Math.floor(nanoGram / 1000)));
+    return r;
   }
 
   // --- Market and prize fund ---------------------------------------------

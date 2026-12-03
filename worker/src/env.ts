@@ -20,6 +20,15 @@ export interface Env {
   ORDERS_ENABLED?: string;
   /** ISO time from which orders open on their own, even with ORDERS_ENABLED off. */
   ORDERS_OPEN_AT?: string;
+  /** Smallest and largest stake per game round, tickets. */
+  GAME_MIN_BET?: string;
+  GAME_MAX_BET?: string;
+  /** Tickets credited per Telegram Star. */
+  TICKETS_PER_STAR?: string;
+  /** House share kept on GRAM top-ups, basis points. */
+  TOPUP_FEE_BPS?: string;
+  /** Optional toncenter.com API key; without it requests are limited to 1 per second. */
+  TONCENTER_KEY?: string;
   /** Most GRAM all orders together may spend in one UTC day. */
   MAX_GRAM_PER_DAY?: string;
   /** How far above the quoted floor an order may still buy, basis points. */

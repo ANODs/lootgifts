@@ -1,6 +1,14 @@
+import { useState } from 'react';
+import { haptic } from '../tg';
 import { BalanceStub, Pill, Screen } from '../ui';
+import { Fairness } from './Fairness';
+import { Poker } from './Poker';
+import { Roulette } from './Roulette';
+
+type Playable = 'roulette' | 'poker';
 
 interface Mode {
+  id?: Playable;
   name: string;
   pitch: string;
   /** Return to player, as shown to players. */
@@ -12,8 +20,8 @@ interface Mode {
 }
 
 const MODES: Mode[] = [
-  { name: 'Рулетка', pitch: 'Европейская, одно зеро. Цвет, дюжина или число.', rtp: '97,3%', kind: 'Соло', felt: ['#0f5a3c', '#0a3a28'], glyph: '◉' },
-  { name: 'Видеопокер', pitch: 'Jacks or Better. Пять карт, один обмен.', rtp: '97,3%', kind: 'Соло', felt: ['#1c3f8a', '#132a5c'], glyph: '♠' },
+  { id: 'roulette', name: 'Рулетка', pitch: 'Европейская, одно зеро. Цвет, дюжина или число.', rtp: '97,3%', kind: 'Соло', felt: ['#0f5a3c', '#0a3a28'], glyph: '◉' },
+  { id: 'poker', name: 'Видеопокер', pitch: 'Jacks or Better. Пять карт, один обмен.', rtp: '97,3%', kind: 'Соло', felt: ['#1c3f8a', '#132a5c'], glyph: '♠' },
   { name: 'Мины', pitch: 'Открывай клетки, забирай множитель до взрыва.', rtp: '96%', kind: 'Соло', felt: ['#5a1f4a', '#3b1431'], glyph: '✦' },
   { name: 'Плинко', pitch: 'Шарик падает по пинам в лунку с множителем.', rtp: '96%', kind: 'Соло', felt: ['#6a3a0e', '#452607'], glyph: '●' },
   { name: 'Краш', pitch: 'Общий раунд: множитель растёт, успей выйти.', rtp: '95%', kind: 'Живой стол', felt: ['#6b1328', '#460c1a'], glyph: '↗' },
@@ -21,23 +29,48 @@ const MODES: Mode[] = [
 ];
 
 export function Games() {
+  const [game, setGame] = useState<Playable | null>(null);
+  const [fair, setFair] = useState(false);
+  const fairButton = (
+    <button type="button" onClick={() => setFair(true)} className="press pb-1 text-[12px] font-bold text-ticket">
+      Честность ✓
+    </button>
+  );
+
+  if (game) {
+    return (
+      <Screen title={game === 'roulette' ? 'Рулетка' : 'Видеопокер'} right={fairButton}>
+        <BalanceStub />
+        {game === 'roulette' ? <Roulette onBack={() => setGame(null)} /> : <Poker onBack={() => setGame(null)} />}
+        <Fairness open={fair} onClose={() => setFair(false)} />
+      </Screen>
+    );
+  }
+
   return (
-    <Screen title="Игры">
+    <Screen title="Игры" right={fairButton}>
       <BalanceStub />
       <p className="text-[13px] text-muted">
         Исход каждой игры считает сервер и публикует хэш сида до ставки — результат можно проверить.
       </p>
       <div className="grid grid-cols-2 gap-3">
         {MODES.map((m) => (
-          <article
+          <button
             key={m.name}
-            className="relative flex min-h-[176px] flex-col justify-between overflow-hidden rounded-card border border-line p-3.5"
+            type="button"
+            disabled={!m.id}
+            onClick={() => {
+              if (!m.id) return;
+              haptic.tap();
+              setGame(m.id);
+              window.scrollTo({ top: 0 });
+            }}
+            className={`press relative flex min-h-[176px] flex-col justify-between overflow-hidden rounded-card border p-3.5 text-left ${
+              m.id ? 'border-ticket/50' : 'border-line'
+            }`}
             style={{ background: `radial-gradient(120% 90% at 100% 0%, ${m.felt[0]}, ${m.felt[1]} 70%)` }}
           >
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute -right-3 -top-6 text-[96px] leading-none opacity-15 select-none"
-            >
+            <span aria-hidden="true" className="pointer-events-none absolute -right-3 -top-6 text-[96px] leading-none opacity-15 select-none">
               {m.glyph}
             </span>
             <div className="flex flex-wrap gap-1">
@@ -48,12 +81,13 @@ export function Games() {
               <p className="text-[12.5px] leading-snug text-fg/75">{m.pitch}</p>
               <div className="mt-1 flex items-center justify-between">
                 <span className="num text-[11px] font-bold text-fg/60">RTP {m.rtp}</span>
-                <span className="text-[11px] font-bold text-ticket">Скоро</span>
+                <span className={`text-[11px] font-bold ${m.id ? 'text-win' : 'text-ticket'}`}>{m.id ? 'Играть →' : 'Скоро'}</span>
               </div>
             </div>
-          </article>
+          </button>
         ))}
       </div>
+      <Fairness open={fair} onClose={() => setFair(false)} />
     </Screen>
   );
 }
