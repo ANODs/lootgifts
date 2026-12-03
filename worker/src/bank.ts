@@ -14,7 +14,7 @@ import type {
   CaseCard,
   CaseDrop,
   CaseItemView,
-  CaseOpenResponse,
+  CaseOpenManyResponse, CaseOpenResponse,
   CasesResponse,
   MinesView,
   PlinkoResponse,
@@ -1229,6 +1229,33 @@ export class Bank extends DurableObject<Env> {
     if (!r || (userId !== null && Number(r.author_id) !== userId)) return false;
     this.sql.exec(`UPDATE cases SET status = 'hidden' WHERE id = ?`, id);
     return true;
+  }
+
+  /**
+   * Opens `count` cases in a row. Each open has its own key (`key`, `key-1`, …),
+   * so a retried request replays the same opens instead of paying again.
+   */
+  async openCases(userId: number, caseId: string, key: string, count: number): Promise<Placed<CaseOpenManyResponse>> {
+    const keys = Array.from({ length: count }, (_, i) => (i === 0 ? key : `${key}-${i}`));
+    const replay = this.sql.exec('SELECT 1 FROM case_opens WHERE user_id = ? AND key = ?', userId, key).toArray().length > 0;
+    if (!replay) {
+      const row = this.sql.exec('SELECT * FROM cases WHERE id = ?', caseId).toArray()[0];
+      if (!row) return { ok: false, code: 'not_found', message: 'Кейс не найден.' };
+      const card = this.caseCard(row, this.snapshot());
+      const user = this.userRow(userId);
+      if (!user) return { ok: false, code: 'no_user', message: 'Войдите заново.' };
+      if (Number(user.balance) < card.price * count) return { ok: false, code: 'no_funds', message: 'Не хватает билетов.' };
+    }
+    const opens: CaseOpenResponse[] = [];
+    for (const k of keys) {
+      const r = await this.openCase(userId, caseId, k);
+      if (!r.ok) {
+        if (!opens.length) return r;
+        break; // the ones already opened stand
+      }
+      opens.push(r.value);
+    }
+    return { ok: true, value: { opens, balance: this.me(userId)?.balance ?? opens[opens.length - 1].balance } };
   }
 
   async openCase(userId: number, caseId: string, key: string): Promise<Placed<CaseOpenResponse>> {

@@ -117,6 +117,24 @@ let okR = 0;
 for (const r of rounds) if ((await (await roundRandom(rot.revealedServerSeed, r.clientSeed, r.nonce)).int(1_000_000)) === r.result.roll) okR++;
 check('case rolls recompute from the revealed seed', okR === rounds.length && rounds.length >= N, `${okR}/${rounds.length}`);
 
+// Several at once: all or nothing on funds, one key replays all of them.
+{
+  const price = house.data.price;
+  const Q = await player('Multi', price * 3 + 1);
+  const q0 = await bal(Q);
+  const tooMany = await call(`/api/cases/${house.data.id}/open`, { method: 'POST', auth: Q.t, body: { key: key(), count: 4 } });
+  check('×4 without the funds is refused whole', tooMany.status === 402 && (await bal(Q)) === q0, `${tooMany.status}`);
+  const over = await call(`/api/cases/${house.data.id}/open`, { method: 'POST', auth: Q.t, body: { key: key(), count: 11 } });
+  check('more than 10 at once is refused', over.status === 400, `${over.status}`);
+  const km = key();
+  const m1 = await call(`/api/cases/${house.data.id}/open`, { method: 'POST', auth: Q.t, body: { key: km, count: 3 } });
+  const wonM = m1.data?.opens?.reduce((a, o) => a + (o.item.kind === 'tickets' ? o.item.value : 0), 0) ?? -1;
+  check('×3 opens three', m1.status === 200 && m1.data.opens.length === 3, JSON.stringify(m1.data).slice(0, 120));
+  check('×3 balance = start − 3 × price + wins', (await bal(Q)) === q0 - 3 * price + wonM && m1.data.balance === q0 - 3 * price + wonM);
+  const m2 = await call(`/api/cases/${house.data.id}/open`, { method: 'POST', auth: Q.t, body: { key: km, count: 3 } });
+  check('the same key replays the same three', m2.status === 200 && m2.data.opens.map((o) => o.roll).join() === m1.data.opens.map((o) => o.roll).join() && (await bal(Q)) === m1.data.balance);
+}
+
 const hide = await call(`/api/cases/${mine.id}/hide`, { method: 'POST', auth: P.t });
 check('only the author can hide a case', hide.status === 403);
 

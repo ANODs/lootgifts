@@ -1,4 +1,5 @@
 import type { AuthResponse, PublicConfig } from '@lootgifts/shared/api';
+import { CASE_OPEN_MAX } from '@lootgifts/shared/api';
 import { LUCKY_DEFAULTS } from '@lootgifts/shared/luckyBuy';
 import type { AdLimits } from './bank';
 import { readSession, safeEqual, signSession, verifyInitData } from './crypto';
@@ -327,9 +328,15 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
       return c ? json(c) : fail('not_found', 404);
     }
     if (action === '/open' && method === 'POST') {
-      const b = await req.json<{ key?: string }>().catch(() => ({}) as { key?: string });
+      const b = await req.json<{ key?: string; count?: number }>().catch(() => ({}) as { key?: string; count?: number });
       const key = String(b.key ?? '');
-      if (!/^[A-Za-z0-9_-]{8,64}$/.test(key)) return fail('bad_key', 400);
+      if (!/^[A-Za-z0-9_-]{8,60}$/.test(key)) return fail('bad_key', 400);
+      if (b.count !== undefined) {
+        const count = Number(b.count);
+        if (!Number.isInteger(count) || count < 1 || count > CASE_OPEN_MAX) return fail('bad_count', 400);
+        const m = await bank(env).openCases(uid, id, key, count);
+        return m.ok ? json(m.value) : fail(m.code, m.code === 'no_funds' ? 402 : 409, m.message);
+      }
       const r = await bank(env).openCase(uid, id, key);
       return r.ok ? json(r.value) : fail(r.code, r.code === 'no_funds' ? 402 : 409, r.message);
     }

@@ -8,6 +8,7 @@ import type {
   MarketResponse,
   OrdersResponse,
   CaseCard,
+  CaseOpenManyResponse,
   CaseOpenResponse,
   CasesResponse,
   MinesView,
@@ -158,6 +159,8 @@ export const api = {
     request<CaseCard>('/api/cases', { method: 'POST', body: JSON.stringify({ name, items }) }),
   openCase: (id: string, key: string) =>
     request<CaseOpenResponse>(`/api/cases/${encodeURIComponent(id)}/open`, { method: 'POST', body: JSON.stringify({ key }) }),
+  openCases: (id: string, key: string, count: number) =>
+    request<CaseOpenManyResponse>(`/api/cases/${encodeURIComponent(id)}/open`, { method: 'POST', body: JSON.stringify({ key, count }) }),
   hideCase: (id: string) => request<{ ok: boolean }>(`/api/cases/${encodeURIComponent(id)}/hide`, { method: 'POST' }),
   topupOptions: () => request<TopupOptions>('/api/topup/options'),
   starsInvoice: (packId: string) =>

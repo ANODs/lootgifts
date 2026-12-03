@@ -256,6 +256,15 @@ export interface CasesResponse {
   drops: CaseDrop[];
 }
 
+/** Most cases one request may open. */
+export const CASE_OPEN_MAX = 10;
+
+/** Several opens at once, in order; `balance` is after all of them. */
+export interface CaseOpenManyResponse {
+  opens: CaseOpenResponse[];
+  balance: number;
+}
+
 export interface CaseOpenResponse {
   index: number;
   /** Uniform in [0, 1 000 000); the prize is where it falls on the cumulative chances. */

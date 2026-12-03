@@ -1,34 +1,77 @@
 // One case: its prizes with chances, and the opening — a strip of prizes that
 // runs past the marker and stops on what the server rolled.
 
-import { useEffect, useMemo, useRef, useState } from 'react';
-import type { CaseCard, CaseItemView, CaseOpenResponse } from '@lootgifts/shared/api';
-import { fmtChance } from '@lootgifts/shared/cases';
-import { formatTickets } from '@lootgifts/shared/pricing';
-import { api, ApiError, newKey } from '../api';
-import { play } from '../sound';
-import { credit } from '../Topup';
-import { getState, setState, useStore } from '../store';
-import { caseTitleClass, rarity, themeOf } from '../caseStyle';
-import { haptic } from '../tg';
-import { CircleNotchIcon, CubeIcon, I, UserIcon } from '../icons';
-import { Pill, Rules, TicketIcon, Tickets } from '../ui';
-import { GiftSpill } from './Cases';
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  CASE_OPEN_MAX,
+  type CaseCard,
+  type CaseItemView,
+} from "@lootgifts/shared/api";
+import { fmtChance, pickItem } from "@lootgifts/shared/cases";
+import { formatTickets } from "@lootgifts/shared/pricing";
+import { api, ApiError, newKey } from "../api";
+import { play } from "../sound";
+import { credit } from "../Topup";
+import { getState, setState, useStore } from "../store";
+import { caseTitleClass, rarity, themeOf } from "../caseStyle";
+import { haptic } from "../tg";
+import {
+  CircleNotchIcon,
+  CubeIcon,
+  FlaskIcon,
+  GiftIcon,
+  I,
+  MinusIcon,
+  PlusIcon,
+  UserIcon,
+} from "../icons";
+import { Pill, Rules, TicketIcon, Tickets } from "../ui";
+import { GiftSpill } from "./Cases";
 
-const TILE = 92; // px including the gap
+const TILE_BIG = 92; // px including the gap
 const COUNT = 48;
 const WIN_AT = 40;
 const SPIN_MS = 5200;
 
-function Prize({ it, big = false }: { it: CaseItemView; big?: boolean }) {
-  const s = big ? 'size-24' : 'size-14';
-  return it.kind === 'gift' && it.image ? (
-    <img src={it.image} alt="" className={`${s} object-contain drop-shadow-[0_4px_8px_#0008]`} />
+function Prize({
+  it,
+  size = "md",
+}: {
+  it: CaseItemView;
+  size?: "sm" | "md" | "lg";
+}) {
+  const s = size === "lg" ? "size-24" : size === "sm" ? "size-10" : "size-14";
+  return it.kind === "gift" && it.image ? (
+    <img
+      src={it.image}
+      alt=""
+      className={`${s} object-contain drop-shadow-[0_4px_8px_#0008]`}
+    />
   ) : (
     <span className={`${s} flex items-center justify-center text-ticket`}>
-      <TicketIcon className={big ? 'size-16' : 'size-10'} />
+      <TicketIcon
+        className={
+          size === "lg" ? "size-16" : size === "sm" ? "size-7" : "size-10"
+        }
+      />
     </span>
   );
+}
+
+/** What one run (real or demo) rolled, in order. */
+interface Run {
+  id: number;
+  demo: boolean;
+  picks: { index: number; item: CaseItemView }[];
+  /** Balance after the run (real runs only). */
+  balance: number | null;
+}
+
+/** A demo roll by the case's real chances; nothing is charged or paid. */
+function demoPick(items: CaseItemView[]): number {
+  const total = items.reduce((a, b) => a + b.chance, 0);
+  const r = (crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32) * total;
+  return pickItem(items, r);
 }
 
 /** Pick `COUNT` prizes for the strip by their chances (looks only), with the real one at WIN_AT. */
@@ -36,20 +79,46 @@ function buildStrip(items: CaseItemView[], winner: number): number[] {
   const total = items.reduce((a, b) => a + b.chance, 0);
   const pick = () => {
     let r = Math.random() * total;
-    for (let i = 0; i < items.length; i++) if ((r -= items[i].chance) < 0) return i;
+    for (let i = 0; i < items.length; i++)
+      if ((r -= items[i].chance) < 0) return i;
     return items.length - 1;
   };
   // Rare prizes appear a little more often on the strip than their chance, so near-misses are visible.
-  return Array.from({ length: COUNT }, (_, i) => (i === WIN_AT ? winner : Math.random() < 0.18 ? items.length - 1 - (i % Math.min(3, items.length)) : pick()));
+  return Array.from({ length: COUNT }, (_, i) =>
+    i === WIN_AT
+      ? winner
+      : Math.random() < 0.18
+        ? items.length - 1 - (i % Math.min(3, items.length))
+        : pick(),
+  );
 }
 
-function Strip({ c, result, won, onDone }: { c: CaseCard; result: CaseOpenResponse | null; won: boolean; onDone: () => void }) {
+function Strip({
+  c,
+  winner,
+  runId,
+  won,
+  onDone,
+  compact = false,
+}: {
+  c: CaseCard;
+  winner: number | null;
+  runId: number;
+  won: boolean;
+  /** Only the first strip reports the stop and makes the sounds. */
+  onDone?: () => void;
+  compact?: boolean;
+}) {
+  const TILE = compact ? 68 : TILE_BIG;
   const box = useRef<HTMLDivElement>(null);
   const inner = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(320);
   const [x, setX] = useState(0);
   const [moving, setMoving] = useState(false);
-  const order = useMemo(() => (result ? buildStrip(c.items, result.index) : buildStrip(c.items, 0)), [c, result]);
+  const order = useMemo(
+    () => buildStrip(c.items, winner ?? 0),
+    [c, winner, runId],
+  ); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const el = box.current;
@@ -60,7 +129,7 @@ function Strip({ c, result, won, onDone }: { c: CaseCard; result: CaseOpenRespon
   }, []);
 
   useEffect(() => {
-    if (!result) {
+    if (winner === null) {
       setMoving(false);
       setX(-(3 * TILE) + width / 2 - TILE / 2);
       return;
@@ -72,7 +141,7 @@ function Strip({ c, result, won, onDone }: { c: CaseCard; result: CaseOpenRespon
     const t1 = setTimeout(() => {
       setMoving(true);
       setX(-(WIN_AT * TILE) + width / 2 - TILE / 2 + jitter);
-      play('whoosh');
+      if (onDone) play("whoosh");
     }, 40);
     // A click for every prize that passes the marker.
     let raf = 0;
@@ -80,17 +149,21 @@ function Strip({ c, result, won, onDone }: { c: CaseCard; result: CaseOpenRespon
     const t0 = performance.now();
     const tick = () => {
       if (inner.current) {
-        const m = new DOMMatrixReadOnly(getComputedStyle(inner.current).transform);
+        const m = new DOMMatrixReadOnly(
+          getComputedStyle(inner.current).transform,
+        );
         const tile = Math.floor((width / 2 - m.m41) / TILE);
         if (tile !== last) {
-          if (last !== -1) haptic.soft();
+          if (last !== -1 && onDone) haptic.soft();
           last = tile;
         }
       }
-      if (performance.now() - t0 < SPIN_MS + 100) raf = requestAnimationFrame(tick);
+      if (performance.now() - t0 < SPIN_MS + 100)
+        raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     const t2 = setTimeout(() => {
+      if (!onDone) return;
       haptic.heavy();
       onDone();
     }, SPIN_MS + 150);
@@ -99,16 +172,21 @@ function Strip({ c, result, won, onDone }: { c: CaseCard; result: CaseOpenRespon
       clearTimeout(t2);
       cancelAnimationFrame(raf);
     };
-  }, [result, width]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [runId, winner, width, TILE]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <div ref={box} className="relative h-[124px] overflow-hidden rounded-[22px] border border-line bg-[linear-gradient(180deg,#1f1830,#151020)]">
+    <div
+      ref={box}
+      className={`relative overflow-hidden border border-line bg-[linear-gradient(180deg,#1f1830,#151020)] ${compact ? "h-[80px] rounded-2xl" : "h-[124px] rounded-[22px]"}`}
+    >
       <div
         ref={inner}
-        className="absolute inset-y-3 left-0 flex gap-2"
+        className={`absolute left-0 flex gap-2 ${compact ? "inset-y-2" : "inset-y-3"}`}
         style={{
           transform: `translateX(${x}px)`,
-          transition: moving ? `transform ${SPIN_MS}ms cubic-bezier(.08,.6,.1,1)` : 'none',
+          transition: moving
+            ? `transform ${SPIN_MS}ms cubic-bezier(.08,.6,.1,1)`
+            : "none",
         }}
       >
         {order.map((idx, i) => {
@@ -116,14 +194,18 @@ function Strip({ c, result, won, onDone }: { c: CaseCard; result: CaseOpenRespon
           return (
             <div
               key={i}
-              className={`flex w-[84px] shrink-0 flex-col items-center justify-center rounded-2xl border transition-transform duration-300 ${won && i === WIN_AT ? 'pop scale-110' : ''}`}
+              className={`flex shrink-0 flex-col items-center justify-center border transition-transform duration-300 ${compact ? "rounded-xl" : "rounded-2xl"} ${won && i === WIN_AT ? "pop scale-110" : ""}`}
               style={{
+                width: TILE - 8,
                 borderColor: `${rarity(it).color}55`,
                 background: `radial-gradient(circle at 50% 40%, ${rarity(it).color}40, ${rarity(it).deep}66 55%, #1c1727 100%)`,
-                boxShadow: won && i === WIN_AT ? `0 0 26px ${rarity(it).color}` : `inset 0 -3px 0 ${rarity(it).color}`,
+                boxShadow:
+                  won && i === WIN_AT
+                    ? `0 0 26px ${rarity(it).color}`
+                    : `inset 0 -3px 0 ${rarity(it).color}`,
               }}
             >
-              <Prize it={it} />
+              <Prize it={it} size={compact ? "sm" : "md"} />
             </div>
           );
         })}
@@ -137,19 +219,40 @@ function Strip({ c, result, won, onDone }: { c: CaseCard; result: CaseOpenRespon
   );
 }
 
-const CONFETTI = ['#ffc547', '#ff5c9a', '#4be3a0', '#6aa8ff', '#b07bff', '#fff'];
+const CONFETTI = [
+  "#ffc547",
+  "#ff5c9a",
+  "#4be3a0",
+  "#6aa8ff",
+  "#b07bff",
+  "#fff",
+];
 
 /** The prize, big, over slow rays; confetti when it is worth more than the case. */
-function Reveal({ result }: { result: CaseOpenResponse }) {
-  const r = rarity(result.item);
-  const big = result.item.kind === 'gift' || result.item.value >= result.price;
+function Reveal({
+  item,
+  price,
+  demo,
+}: {
+  item: CaseItemView;
+  price: number;
+  demo: boolean;
+}) {
+  const r = rarity(item);
+  const big = item.kind === "gift" || item.value >= price;
   const bits = useMemo(
     () =>
       big
         ? Array.from({ length: 36 }, (_, i) => {
             const a = (i / 36) * Math.PI * 2 + Math.random() * 0.3;
             const d = 90 + Math.random() * 110;
-            return { dx: `${Math.cos(a) * d}px`, dy: `${Math.sin(a) * d - 30}px`, rot: `${Math.random() * 720 - 360}deg`, color: CONFETTI[i % CONFETTI.length], delay: Math.random() * 120 };
+            return {
+              dx: `${Math.cos(a) * d}px`,
+              dy: `${Math.sin(a) * d - 30}px`,
+              rot: `${Math.random() * 720 - 360}deg`,
+              color: CONFETTI[i % CONFETTI.length],
+              delay: Math.random() * 120,
+            };
           })
         : [],
     [big],
@@ -157,28 +260,116 @@ function Reveal({ result }: { result: CaseOpenResponse }) {
   return (
     <div
       className="relative flex flex-col items-center overflow-hidden rounded-[22px] border px-4 pb-4 pt-5 text-center"
-      style={{ borderColor: `${r.color}66`, background: `radial-gradient(90% 80% at 50% 30%, ${r.deep}, #1c1727 75%)`, animation: 'fade 200ms ease' }}
+      style={{
+        borderColor: `${r.color}66`,
+        background: `radial-gradient(90% 80% at 50% 30%, ${r.deep}, #1c1727 75%)`,
+        animation: "fade 200ms ease",
+      }}
     >
-      <div className="rays pointer-events-none absolute left-1/2 top-[70px] size-[340px] -translate-x-1/2 -translate-y-1/2" style={{ ['--ray' as string]: r.color }} />
+      <div
+        className="rays pointer-events-none absolute left-1/2 top-[70px] size-[340px] -translate-x-1/2 -translate-y-1/2"
+        style={{ ["--ray" as string]: r.color }}
+      />
       {bits.map((b, i) => (
         <span
           key={i}
           className="confetti"
-          style={{ ['--dx' as string]: b.dx, ['--dy' as string]: b.dy, ['--rot' as string]: b.rot, background: b.color, animationDelay: `${b.delay}ms` }}
+          style={{
+            ["--dx" as string]: b.dx,
+            ["--dy" as string]: b.dy,
+            ["--rot" as string]: b.rot,
+            background: b.color,
+            animationDelay: `${b.delay}ms`,
+          }}
         />
       ))}
-      <div className="pop relative" style={{ filter: `drop-shadow(0 10px 24px ${r.color}88)` }}>
-        <Prize it={result.item} big />
+      <div
+        className="pop relative"
+        style={{ filter: `drop-shadow(0 10px 24px ${r.color}88)` }}
+      >
+        <Prize it={item} size="lg" />
       </div>
-      <div className="relative mt-2 text-[12px] font-extrabold uppercase tracking-[0.14em]" style={{ color: r.color }}>
+      <div className="eyebrow relative mt-2" style={{ color: r.color }}>
         {r.label}
       </div>
-      <div className={`font-display relative mt-0.5 text-[20px] font-bold ${big ? 'text-win' : 'text-fg'}`}>
-        {result.item.kind === 'gift' ? result.item.name : `+${formatTickets(result.item.value)} билетов`}
+      <div
+        className={`font-display relative mt-0.5 text-[20px] font-bold ${big ? "text-win" : "text-fg"}`}
+      >
+        {item.kind === "gift"
+          ? item.name
+          : `+${formatTickets(item.value)} билетов`}
       </div>
-      <div className="relative mt-1 text-[13px] text-fg/65">
-        {result.item.kind === 'gift' ? 'Покупаем подарок на Portals — придёт вам в Telegram, статус в профиле.' : 'Уже на балансе.'}
+      <div className="t-label relative mt-1 text-fg/65">
+        {demo
+          ? "Демо — приз не начислен"
+          : item.kind === "gift"
+            ? "Придёт в Telegram, статус в профиле"
+            : "Уже на балансе"}
       </div>
+    </div>
+  );
+}
+
+/** Several prizes: the total over a grid of what fell out. */
+function Summary({ run, price }: { run: Run; price: number }) {
+  const total = run.picks.reduce((a, p) => a + p.item.value, 0);
+  const gifts = run.picks.filter((p) => p.item.kind === "gift").length;
+  const up = total >= price * run.picks.length;
+  return (
+    <div
+      className="flex flex-col gap-3 rounded-[22px] border border-line bg-panel p-4"
+      style={{ animation: "fade 200ms ease" }}
+    >
+      <div className="flex items-end justify-between gap-3">
+        <div>
+          <div className="eyebrow">
+            {run.demo ? "Демо · могли бы выиграть" : "Выигрыш"}
+          </div>
+          <Tickets
+            n={total}
+            className={`font-display mt-1 text-[24px] ${up ? "text-win" : ""}`}
+          />
+        </div>
+        {gifts > 0 && (
+          <Pill tone="win">
+            <span className="inline-flex items-center gap-1">
+              <I icon={GiftIcon} size={14} weight="fill" /> {gifts}
+            </span>
+          </Pill>
+        )}
+      </div>
+      <ul className="grid grid-cols-5 gap-1.5">
+        {run.picks.map((p, i) => (
+          <li
+            key={i}
+            className="pop flex aspect-square flex-col items-center justify-center gap-0.5 rounded-xl border"
+            style={{
+              animationDelay: `${i * 50}ms`,
+              borderColor: `${rarity(p.item).color}66`,
+              background: `radial-gradient(circle at 50% 40%, ${rarity(p.item).color}40, #1c1727 75%)`,
+            }}
+            title={
+              p.item.kind === "gift"
+                ? p.item.name
+                : `${formatTickets(p.item.value)} билетов`
+            }
+          >
+            <span className="flex size-8 items-center justify-center [&_img]:size-8 [&_span]:size-8">
+              <Prize it={p.item} size="sm" />
+            </span>
+            <span className="num t-micro text-fg/80">
+              {formatTickets(p.item.value)}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p className="t-label text-muted">
+        {run.demo
+          ? "Билеты не списаны"
+          : gifts > 0
+            ? "Подарки придут в Telegram, билеты уже на балансе"
+            : "Уже на балансе"}
+      </p>
     </div>
   );
 }
@@ -188,7 +379,8 @@ export function CasePage({ id }: { id: string }) {
   const balance = useStore((s) => s.balance);
   const status = useStore((s) => s.status);
   const [c, setC] = useState<CaseCard | null>(null);
-  const [result, setResult] = useState<CaseOpenResponse | null>(null);
+  const [run, setRun] = useState<Run | null>(null);
+  const [count, setCount] = useState(1);
   const [revealed, setRevealed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -197,37 +389,61 @@ export function CasePage({ id }: { id: string }) {
     api
       .getCase(id)
       .then(setC)
-      .catch(() => setError('Кейс не загрузился.'));
+      .catch(() => setError("Кейс не загрузился."));
   }, [id]);
 
-  async function open() {
+  async function open(demo = false) {
     if (!c || busy) return;
-    if (c.price > getState().balance) return setError('Не хватает билетов.');
+    if (!demo && c.price * count > getState().balance)
+      return setError("Не хватает билетов.");
     setBusy(true);
     setError(null);
     setRevealed(false);
+    if (demo) {
+      const picks = Array.from({ length: count }, () => {
+        const index = demoPick(c.items);
+        return { index, item: c.items[index] };
+      });
+      setRun({ id: Date.now(), demo: true, picks, balance: null });
+      return;
+    }
     try {
-      const r = await api.openCase(c.id, newKey());
-      setState({ balance: r.balance - (r.item.kind === 'tickets' ? r.item.value : 0) }); // the win shows when the strip stops
-      setResult(r);
+      const r = await api.openCases(c.id, newKey(), count);
+      const won = r.opens.reduce(
+        (a, o) => a + (o.item.kind === "tickets" ? o.item.value : 0),
+        0,
+      );
+      setState({ balance: r.balance - won }); // the wins show when the strips stop
+      setRun({
+        id: Date.now(),
+        demo: false,
+        picks: r.opens.map((o) => ({ index: o.index, item: o.item })),
+        balance: r.balance,
+      });
+      if (r.opens.length < count)
+        setError(`Открыто ${r.opens.length} из ${count}.`);
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'Связь прервалась. Проверьте историю в профиле.');
+      setError(
+        e instanceof ApiError
+          ? e.message
+          : "Связь прервалась. Проверьте историю в профиле.",
+      );
       setBusy(false);
     }
   }
 
   function done() {
-    if (!result) return;
+    if (!run || !c) return;
     setRevealed(true);
     setBusy(false);
-    if (result.item.kind === 'tickets') {
-      credit(result.balance);
-      if (result.item.value >= result.price) haptic.success();
-      else play('coin');
-    } else {
+    const gift = run.picks.some((p) => p.item.kind === "gift");
+    const total = run.picks.reduce((a, p) => a + p.item.value, 0);
+    if (!run.demo && run.balance !== null) credit(run.balance);
+    if (gift) {
       haptic.success();
-      play('bigwin');
-    }
+      play("bigwin");
+    } else if (total >= c.price * run.picks.length) haptic.success();
+    else play("coin");
   }
 
   async function hide() {
@@ -236,9 +452,16 @@ export function CasePage({ id }: { id: string }) {
     setState({ openCase: null });
   }
 
-  if (!c) return <div className="h-64 animate-pulse rounded-card bg-panel">{error && <p className="p-4 text-sm text-hot">{error}</p>}</div>;
+  if (!c)
+    return (
+      <div className="h-64 animate-pulse rounded-card bg-panel">
+        {error && <p className="p-4 text-sm text-hot">{error}</p>}
+      </div>
+    );
   const theme = themeOf(c);
-  const sorted = [...c.items].map((it, i) => ({ it, i })).sort((a, b) => a.it.chance - b.it.chance);
+  const sorted = [...c.items]
+    .map((it, i) => ({ it, i }))
+    .sort((a, b) => a.it.chance - b.it.chance);
   const mine = c.author?.id === me?.id;
 
   return (
@@ -256,11 +479,16 @@ export function CasePage({ id }: { id: string }) {
         <div className="relative z-[1] flex h-full w-[56%] flex-col justify-between p-5 [text-shadow:0_2px_12px_#0009]">
           <div className="min-w-0">
             {c.author && (
-              <div className="t-micro inline-flex max-w-full items-center gap-1 truncate" style={{ color: theme.accent }}>
+              <div
+                className="t-micro inline-flex max-w-full items-center gap-1 truncate"
+                style={{ color: theme.accent }}
+              >
                 <I icon={UserIcon} size={14} weight="fill" /> {c.author.name}
               </div>
             )}
-            <div className={`font-display mt-1 line-clamp-2 break-words font-bold ${caseTitleClass(c.name)}`}>
+            <div
+              className={`font-display mt-1 line-clamp-2 break-words font-bold ${caseTitleClass(c.name)}`}
+            >
               {c.name}
             </div>
           </div>
@@ -269,43 +497,123 @@ export function CasePage({ id }: { id: string }) {
             <div className="num t-micro flex items-center gap-2 text-fg/60">
               <span>RTP {(c.rtp / 100).toFixed(0)}%</span>
               <span className="inline-flex items-center gap-1">
-                <I icon={CubeIcon} size={14} /> {c.opens.toLocaleString('ru-RU')}
+                <I icon={CubeIcon} size={14} />{" "}
+                {c.opens.toLocaleString("ru-RU")}
               </span>
             </div>
           </div>
         </div>
       </section>
 
-      <Strip c={c} result={result} won={revealed} onDone={done} />
+      <div className="flex flex-col gap-1.5">
+        {Array.from({ length: run ? run.picks.length : count }, (_, i) => (
+          <Strip
+            key={i}
+            c={c}
+            winner={run ? run.picks[i].index : null}
+            runId={run?.id ?? 0}
+            won={revealed}
+            onDone={i === 0 ? done : undefined}
+            compact={(run ? run.picks.length : count) > 1}
+          />
+        ))}
+      </div>
 
-      <div className="min-h-[64px]" role="status" aria-live="polite">
-        {revealed && result && <Reveal result={result} />}
+      <div role="status" aria-live="polite">
+        {revealed &&
+          run &&
+          (run.picks.length === 1 ? (
+            <Reveal item={run.picks[0].item} price={c.price} demo={run.demo} />
+          ) : (
+            <Summary run={run} price={c.price} />
+          ))}
+      </div>
+
+      {/* How many at once: a stepper, and the most you can afford. */}
+      <div className="flex items-center gap-2">
+        <div className="flex items-center rounded-2xl bg-panel-2 p-1">
+          <button
+            type="button"
+            aria-label="Меньше"
+            disabled={busy || count <= 1}
+            onClick={() => (
+              setCount((n) => n - 1),
+              setRun(null),
+              setRevealed(false)
+            )}
+            className="press flex size-10 items-center justify-center rounded-xl text-fg disabled:text-muted/50"
+          >
+            <I icon={MinusIcon} size={18} weight="bold" motion="tap" />
+          </button>
+          <span className="num t-title w-12 text-center">×{count}</span>
+          <button
+            type="button"
+            aria-label="Больше"
+            disabled={busy || count >= CASE_OPEN_MAX}
+            onClick={() => (
+              setCount((n) => n + 1),
+              setRun(null),
+              setRevealed(false)
+            )}
+            className="press flex size-10 items-center justify-center rounded-xl text-fg disabled:text-muted/50"
+          >
+            <I icon={PlusIcon} size={18} weight="bold" motion="tap" />
+          </button>
+        </div>
+        {[3, 5, 10].map((n) => (
+          <button
+            key={n}
+            type="button"
+            disabled={busy}
+            onClick={() => (setCount(n), setRun(null), setRevealed(false))}
+            className={`press num t-label h-12 flex-1 rounded-2xl font-bold ${count === n ? "bg-fg text-ink" : "bg-panel-2 text-fg"}`}
+          >
+            ×{n}
+          </button>
+        ))}
       </div>
 
       {error && <p className="text-sm text-hot">{error}</p>}
-      <button
-        type="button"
-        disabled={busy || !c.inStock || status !== 'ready' || c.price > balance}
-        onClick={open}
-        className="press t-body flex h-14 items-center justify-center gap-2 rounded-2xl bg-ticket font-bold text-ticket-ink disabled:bg-panel-2 disabled:text-muted"
-      >
-        {busy ? (
-          <>
-            <I icon={CircleNotchIcon} size={20} weight="bold" motion="spin" /> Открываем…
-          </>
-        ) : !c.inStock ? (
-          'Нет в наличии'
-        ) : c.price > balance ? (
-          'Не хватает билетов'
-        ) : (
-          <>
-            Открыть
-            <span className="num inline-flex items-center gap-1 rounded-full bg-black/12 px-2.5 py-0.5">
-              <TicketIcon className="size-4" /> {formatTickets(c.price)}
-            </span>
-          </>
-        )}
-      </button>
+      <div className="flex gap-2">
+        <button
+          type="button"
+          disabled={
+            busy ||
+            !c.inStock ||
+            status !== "ready" ||
+            c.price * count > balance
+          }
+          onClick={() => open(false)}
+          className="press t-body flex h-14 flex-1 items-center justify-center gap-2 rounded-2xl bg-ticket font-bold text-ticket-ink disabled:bg-panel-2 disabled:text-muted"
+        >
+          {busy ? (
+            <>
+              <I icon={CircleNotchIcon} size={20} weight="bold" motion="spin" />{" "}
+              Открываем…
+            </>
+          ) : !c.inStock ? (
+            "Нет в наличии"
+          ) : c.price * count > balance ? (
+            "Не хватает билетов"
+          ) : (
+            <>
+              Открыть
+              <span className="num inline-flex items-center gap-1 rounded-full bg-black/12 px-2.5 py-0.5">
+                <TicketIcon className="size-4" />{" "}
+                {formatTickets(c.price * count)}
+              </span>
+            </>
+          )}
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => open(true)}
+          className="press t-body flex h-14 items-center justify-center gap-1.5 rounded-2xl bg-panel-2 px-4 font-bold text-fg disabled:text-muted"
+        >
+          <I icon={FlaskIcon} size={20} /> Демо
+        </button>
+      </div>
 
       <section className="flex flex-col gap-2">
         <div className="eyebrow px-1">Что внутри</div>
@@ -314,20 +622,37 @@ export function CasePage({ id }: { id: string }) {
             <li
               key={i}
               className="relative flex flex-col items-center gap-1 overflow-hidden rounded-2xl border p-2.5 pt-3 text-center"
-              style={{ borderColor: `${rarity(it).color}40`, background: `radial-gradient(120% 90% at 50% 0%, ${rarity(it).deep}cc, #1c1727 75%)` }}
+              style={{
+                borderColor: `${rarity(it).color}40`,
+                background: `radial-gradient(120% 90% at 50% 0%, ${rarity(it).deep}cc, #1c1727 75%)`,
+              }}
             >
-              <span className="num absolute right-2 top-2 rounded-full bg-black/40 px-1.5 py-0.5 text-[12px] font-extrabold" style={{ color: rarity(it).color }}>
+              <span
+                className="num absolute right-2 top-2 rounded-full bg-black/40 px-1.5 py-0.5 text-[12px] font-extrabold"
+                style={{ color: rarity(it).color }}
+              >
                 {fmtChance(it.chance)}
               </span>
-              <span className="flex size-16 items-center justify-center" style={{ filter: `drop-shadow(0 6px 14px ${rarity(it).color}55)` }}>
+              <span
+                className="flex size-16 items-center justify-center"
+                style={{
+                  filter: `drop-shadow(0 6px 14px ${rarity(it).color}55)`,
+                }}
+              >
                 <Prize it={it} />
               </span>
-              <div className="w-full truncate text-[13px] font-bold">{it.kind === 'gift' ? it.name : `${formatTickets(it.value)} билетов`}</div>
+              <div className="w-full truncate text-[13px] font-bold">
+                {it.kind === "gift"
+                  ? it.name
+                  : `${formatTickets(it.value)} билетов`}
+              </div>
               <div className="flex items-center gap-1.5 text-[12px]">
                 <span className="font-bold" style={{ color: rarity(it).color }}>
                   {rarity(it).label}
                 </span>
-                {it.kind === 'gift' && <Tickets n={it.value} className="text-fg/55" />}
+                {it.kind === "gift" && (
+                  <Tickets n={it.value} className="text-fg/55" />
+                )}
               </div>
             </li>
           ))}
@@ -337,14 +662,19 @@ export function CasePage({ id }: { id: string }) {
       {c.author && (
         <Rules>
           <p>
-          Автор кейса получает {c.author ? '3%' : ''} цены с каждого открытия. Цена пересчитывается по ценам Portals каждые 10 минут.
+            Автор кейса получает {c.author ? "3%" : ""} цены с каждого открытия.
+            Цена пересчитывается по ценам Portals каждые 10 минут.
           </p>
         </Rules>
       )}
       {mine && (
         <div className="flex items-center justify-between gap-2">
           <Pill tone="ticket">Ваш кейс</Pill>
-          <button type="button" onClick={hide} className="press text-[13px] font-bold text-muted underline">
+          <button
+            type="button"
+            onClick={hide}
+            className="press text-[13px] font-bold text-muted underline"
+          >
             Скрыть из списка
           </button>
         </div>
