@@ -9,12 +9,13 @@ import { Rewards } from './Rewards';
 
 type AdPhase = 'idle' | 'starting' | 'watching' | 'crediting';
 
+/** AdsGram calls our reward URL from its own server, sometimes after a while: poll the balance for up to ~45 s. */
 async function waitForCredit(before: number): Promise<number | null> {
-  // AdsGram calls our reward URL from its side; poll the balance for up to ~12 s.
-  for (let i = 0; i < 8; i++) {
-    await new Promise((r) => setTimeout(r, i === 0 ? 900 : 1500));
-    const me = await api.me();
-    if (me.balance > before) return me.balance;
+  const end = Date.now() + 45_000;
+  for (let i = 0; Date.now() < end; i++) {
+    await new Promise((r) => setTimeout(r, i === 0 ? 900 : i < 10 ? 1500 : 3000));
+    const me = await api.me().catch(() => null);
+    if (me && me.balance > before) return me.balance;
   }
   return null;
 }
@@ -197,7 +198,7 @@ export function Earn() {
         }));
         setCooldown(20);
       } else {
-        setNote('Билеты ещё в пути. Они появятся на балансе в течение минуты.');
+        setNote('AdsGram ещё не подтвердил просмотр. Билеты придут, как только подтвердит — обычно в течение пары минут.');
       }
     } catch (e) {
       haptic.error();
@@ -213,7 +214,7 @@ export function Earn() {
       : phase === 'watching'
         ? 'Идёт показ…'
         : phase === 'crediting'
-          ? 'Начисляем…'
+          ? 'Ждём подтверждения…'
           : cooldown > 0
             ? `Через ${cooldown} с`
             : capped
