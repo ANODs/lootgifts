@@ -86,9 +86,11 @@ MAX_GRAM_PER_DAY = "20"
 MAX_SLIPPAGE_BPS = "500"
 # Telegram id that hears about gifts bought but not delivered (empty = nobody).
 OWNER_ID = "505243355"
-# "1" lets the client confirm a watched ad itself. Switch to "0" once the block's
-# Reward URL in AdsGram points at /adsgram/reward/<ADSGRAM_SECRET>?userid=[userId].
-ADS_CLIENT_CLAIM = "1"
+# "0": ads and tasks pay only on AdsGram's own callback (Reward URLs of blocks
+# 62828 -> /adsgram/reward/<ADSGRAM_SECRET>?userid=[userId], task-63383 ->
+# /adsgram/task/<ADSGRAM_SECRET>?userid=[userId]). "1" would let the app claim
+# them itself, which a script could do without watching anything.
+ADS_CLIENT_CLAIM = "0"
 
 # Secrets (wrangler secret put …), never in this file:
 #   BOT_TOKEN        — @loot_gifts_bot token from @BotFather
