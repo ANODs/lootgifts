@@ -756,6 +756,13 @@ export class Bank extends DurableObject<Env> {
       .map((r) => ({ id: String(r.id), userId: Number(r.user_id), createdAt: Number(r.created_at) }));
   }
 
+  adminTopups() {
+    return this.sql
+      .exec('SELECT * FROM topups ORDER BY created_at DESC LIMIT 30')
+      .toArray()
+      .map((r) => ({ ...r }));
+  }
+
   topupStatus(userId: number, id: string) {
     const r = this.sql.exec('SELECT * FROM topups WHERE id = ? AND user_id = ?', id, userId).toArray()[0];
     return r ? { status: String(r.status), tickets: r.tickets === null ? null : Number(r.tickets) } : null;

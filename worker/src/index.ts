@@ -6,7 +6,7 @@ import { bank, honeypot, int, roulette, type Env } from './env';
 import type { LiveColor } from '@lootgifts/shared/live';
 import { readMarket, syncMarket } from './market';
 import { handleUpdate, setupBot } from './telegram';
-import { scanGramTopups, startGramTopup, starsInvoice, topupOptions } from './topup';
+import { scanGramDiagnose, scanGramTopups, startGramTopup, starsInvoice, ticketsPerGram, topupOptions } from './topup';
 import type { RouletteBet } from '@lootgifts/shared/roulette';
 
 export { Bank } from './bank';
@@ -104,6 +104,18 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
     }
     if (path === '/admin/orders' && method === 'GET') {
       return json({ orders: await bank(env).adminOrders(url.searchParams.get('status') ?? undefined) });
+    }
+    if (path === '/admin/topups' && method === 'GET') {
+      return json({ topups: await bank(env).adminTopups() });
+    }
+    // Credit a GRAM top-up by hand from a transfer the owner looked up on chain.
+    if (path === '/admin/credit-gram' && method === 'POST') {
+      const b = await req.json<{ id: string; nano: number; txHash: string }>();
+      const r = await bank(env).creditGram(String(b.id), Number(b.nano), String(b.txHash), await ticketsPerGram(env));
+      return r ? json(r) : fail('not_pending', 409);
+    }
+    if (path === '/admin/scan-gram' && method === 'POST') {
+      return json(await scanGramDiagnose(env));
     }
     if (path === '/admin/users' && method === 'GET') {
       return json({ users: await bank(env).adminUsers() });

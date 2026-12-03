@@ -125,6 +125,72 @@ interface TonTx {
   description?: { aborted?: boolean };
 }
 
+
+/** An incoming transfer, the same whichever API reported it. */
+interface Incoming {
+  hash: string;
+  now: number;
+  nano: number;
+  comment: string | null;
+  ok: boolean;
+}
+
+/**
+ * Latest incoming transfers to `account`. Cloudflare shares IPs between many
+ * sites, so keyless public APIs often answer 429: try toncenter, then tonapi,
+ * each with one retry.
+ */
+async function incomingTransfers(env: Env, account: string): Promise<{ via: string; list: Incoming[]; errors: string[] }> {
+  const errors: string[] = [];
+  const attempt = async <T>(name: string, url: string, headers: Record<string, string>, parse: (j: T) => Incoming[]) => {
+    for (let i = 0; i < 2; i++) {
+      const res = await fetch(url, { headers });
+      if (res.ok) return parse((await res.json()) as T);
+      errors.push(`${name} ${res.status}`);
+      if (res.status !== 429 && res.status < 500) return null;
+      await new Promise((r) => setTimeout(r, 1200));
+    }
+    return null;
+  };
+
+  const tc = await attempt<{ transactions: TonTx[] }>(
+    'toncenter',
+    `https://toncenter.com/api/v3/transactions?account=${account}&limit=100&sort=desc`,
+    env.TONCENTER_KEY ? { 'X-API-Key': env.TONCENTER_KEY } : {},
+    (j) =>
+      (j.transactions ?? []).map((t) => ({
+        hash: t.hash,
+        now: t.now,
+        nano: Number(t.in_msg?.value ?? 0),
+        comment: t.in_msg?.message_content?.decoded?.comment?.trim() ?? null,
+        ok: !t.in_msg?.bounced && !t.description?.aborted,
+      })),
+  );
+  if (tc) return { via: 'toncenter', list: tc, errors };
+
+  interface TonapiTx {
+    hash: string;
+    utime: number;
+    aborted?: boolean;
+    in_msg?: { value?: number; bounced?: boolean; decoded_op_name?: string; decoded_body?: { text?: string } };
+  }
+  const ta = await attempt<{ transactions: TonapiTx[] }>(
+    'tonapi',
+    `https://tonapi.io/v2/blockchain/accounts/${account}/transactions?limit=100`,
+    {},
+    (j) =>
+      (j.transactions ?? []).map((t) => ({
+        hash: t.hash,
+        now: t.utime,
+        nano: Number(t.in_msg?.value ?? 0),
+        comment: t.in_msg?.decoded_op_name === 'text_comment' ? (t.in_msg.decoded_body?.text?.trim() ?? null) : null,
+        ok: !t.in_msg?.bounced && !t.aborted,
+      })),
+  );
+  if (ta) return { via: 'tonapi', list: ta, errors };
+  return { via: 'none', list: [], errors };
+}
+
 /**
  * Looks for pending deposit ids among the latest transfers to the Portals deposit
  * wallet. The wallet receives a few transfers a minute, so the last 100 cover
@@ -141,34 +207,42 @@ export async function scanGramTopups(env: Env, force = false): Promise<number> {
 
   const s = await snapshot(env);
   if (!s?.depositWallet) return 0;
-  const url = new URL('https://toncenter.com/api/v3/transactions');
-  url.searchParams.set('account', s.depositWallet);
-  url.searchParams.set('limit', '100');
-  url.searchParams.set('sort', 'desc');
-  const res = await fetch(url, { headers: env.TONCENTER_KEY ? { 'X-API-Key': env.TONCENTER_KEY } : {} });
-  if (!res.ok) {
-    console.error('toncenter', res.status, await res.text());
-    return 0;
-  }
-  const { transactions } = (await res.json()) as { transactions: TonTx[] };
+  const { list, errors } = await incomingTransfers(env, s.depositWallet);
+  if (!list.length && errors.length) console.error('gram scan', errors.join(', '));
   const ids = new Map(pending.map((p) => [p.id, p]));
   const tpg = await ticketsPerGram(env);
   let credited = 0;
-  for (const tx of transactions) {
-    const comment = tx.in_msg?.message_content?.decoded?.comment?.trim();
-    const p = comment ? ids.get(comment) : undefined;
-    if (!p || tx.in_msg?.bounced || tx.description?.aborted) continue;
-    const nano = Number(tx.in_msg?.value ?? 0);
-    if (!(nano > 0) || tx.now < p.createdAt - 60) continue;
-    const r = await b.creditGram(p.id, nano, tx.hash, tpg);
+  for (const tx of list) {
+    const p = tx.comment ? ids.get(tx.comment) : undefined;
+    if (!p || !tx.ok || !(tx.nano > 0) || tx.now < p.createdAt - 60) continue;
+    const r = await b.creditGram(p.id, tx.nano, tx.hash, tpg);
     if (r?.applied) {
       credited++;
       await notify(
         env,
         p.userId,
-        `✅ Пополнение ${(nano / 1e9).toLocaleString('ru-RU')} GRAM зачислено. Баланс: ${r.balance.toLocaleString('ru-RU')} билетов.`,
+        `✅ Пополнение ${(tx.nano / 1e9).toLocaleString('ru-RU')} GRAM зачислено. Баланс: ${r.balance.toLocaleString('ru-RU')} билетов.`,
       );
     }
   }
   return credited;
+}
+
+/** Owner's look at the GRAM scan: which API answered and which pending ids it saw. */
+export async function scanGramDiagnose(env: Env) {
+  const pending = await bank(env).pendingGramTopups();
+  const s = await snapshot(env);
+  const r = await incomingTransfers(env, s?.depositWallet ?? '');
+  const ids = new Set(pending.map((p) => p.id));
+  return {
+    depositWallet: s?.depositWallet ?? null,
+    via: r.via,
+    errors: r.errors,
+    count: r.list.length,
+    newest: r.list[0]?.now ?? null,
+    oldest: r.list.at(-1)?.now ?? null,
+    pending,
+    matches: r.list.filter((t) => t.comment && ids.has(t.comment)),
+    withComments: r.list.filter((t) => t.comment).length,
+  };
 }
