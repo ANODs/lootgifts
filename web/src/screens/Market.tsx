@@ -110,7 +110,6 @@ function LuckyBuy({ item, balance }: { item: MarketItem; balance: number }) {
     setError(null);
     setResult(null);
     setRevealed(false);
-    haptic.tap();
     try {
       const r = await api.lucky(item.id, stake, newKey());
       setState({ balance: r.balance });
@@ -296,7 +295,6 @@ function BuyNow({ item, balance, onDone }: { item: MarketItem; balance: number; 
           type="button"
           disabled={short || soldOut || status !== 'ready'}
           onClick={() => {
-            haptic.tap();
             setConfirm(true);
           }}
           className="press font-display h-14 rounded-2xl bg-ticket text-[15px] font-bold text-ticket-ink disabled:bg-panel-2 disabled:text-muted"
@@ -449,7 +447,6 @@ export function Market() {
             item={item}
             balance={balance}
             onOpen={() => {
-              haptic.tap();
               setOpen(item);
             }}
           />

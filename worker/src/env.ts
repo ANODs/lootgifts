@@ -1,10 +1,11 @@
 import type { Bank } from './bank';
-import type { Honeypot, RouletteTable } from './live';
+import type { CrashTable, Honeypot, RouletteTable } from './live';
 
 export interface Env {
   BANK: DurableObjectNamespace<Bank>;
   ROULETTE: DurableObjectNamespace<RouletteTable>;
   HONEYPOT: DurableObjectNamespace<Honeypot>;
+  CRASH: DurableObjectNamespace<CrashTable>;
 
   BOT_USERNAME: string;
   WEB_URL: string;
@@ -55,6 +56,10 @@ export function int(value: string | null | undefined, fallback: number): number 
 
 export function roulette(env: Env) {
   return env.ROULETTE.get(env.ROULETTE.idFromName('main'));
+}
+
+export function crash(env: Env) {
+  return env.CRASH.get(env.CRASH.idFromName('main'));
 }
 
 export function honeypot(env: Env) {

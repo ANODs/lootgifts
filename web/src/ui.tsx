@@ -84,3 +84,37 @@ export function Pill({ children, tone = 'muted' }: { children: ReactNode; tone?:
     </span>
   );
 }
+
+/** Stake picker shared by the games: chip presets within the table limits. */
+export function BetChips({
+  value,
+  onChange,
+  max = 1000,
+  disabled = false,
+  chips = [10, 50, 100, 500, 1000],
+}: {
+  value: number;
+  onChange: (v: number) => void;
+  max?: number;
+  disabled?: boolean;
+  chips?: number[];
+}) {
+  const list = chips.filter((c) => c <= max);
+  return (
+    <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${list.length}, minmax(0, 1fr))` }}>
+      {list.map((c) => (
+        <button
+          key={c}
+          type="button"
+          disabled={disabled}
+          onClick={() => onChange(c)}
+          className={`press num flex h-11 items-center justify-center rounded-full border-2 border-dashed text-[13px] font-extrabold disabled:opacity-50 ${
+            value === c ? 'border-ticket-ink bg-ticket text-ticket-ink' : 'border-line bg-panel text-fg'
+          }`}
+        >
+          {c >= 1000 ? `${c / 1000}K` : c}
+        </button>
+      ))}
+    </div>
+  );
+}

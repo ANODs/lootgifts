@@ -2,15 +2,16 @@ import type { AuthResponse, PublicConfig } from '@lootgifts/shared/api';
 import { LUCKY_DEFAULTS } from '@lootgifts/shared/luckyBuy';
 import type { AdLimits } from './bank';
 import { readSession, safeEqual, signSession, verifyInitData } from './crypto';
-import { bank, honeypot, int, roulette, type Env } from './env';
+import { bank, crash, honeypot, int, roulette, type Env } from './env';
 import type { LiveColor } from '@lootgifts/shared/live';
+import type { PlinkoRisk } from '@lootgifts/shared/modes';
 import { readMarket, syncMarket } from './market';
 import { handleUpdate, setupBot } from './telegram';
 import { scanGramDiagnose, scanGramTopups, startGramTopup, starsInvoice, ticketsPerGram, topupOptions } from './topup';
 import type { RouletteBet } from '@lootgifts/shared/roulette';
 
 export { Bank } from './bank';
-export { Honeypot, RouletteTable } from './live';
+export { CrashTable, Honeypot, RouletteTable } from './live';
 
 
 function corsHeaders(env: Env, req: Request): Record<string, string> {
@@ -159,9 +160,9 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
   }
 
   // Live tables: anyone may watch; betting needs a session (below).
-  const live = path.match(/^\/api\/live\/(roulette|honeypot)(\/ws)?$/);
+  const live = path.match(/^\/api\/live\/(roulette|honeypot|crash)(\/ws)?$/);
   if (live && method === 'GET') {
-    const table = live[1] === 'roulette' ? roulette(env) : honeypot(env);
+    const table = live[1] === 'roulette' ? roulette(env) : live[1] === 'crash' ? crash(env) : honeypot(env);
     if (live[2]) return table.fetch(req);
     return json(await table.snapshot());
   }
@@ -244,6 +245,45 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
       ? await roulette(env).bet(player, String(b.color) as LiveColor, Number(b.amount))
       : await honeypot(env).bet(player, Number(b.amount));
     return r.ok ? json({ balance: r.balance }) : fail(r.code, r.code === 'no_funds' ? 402 : 409, r.message);
+  }
+
+  if (path === '/api/live/crash/bet' && method === 'POST') {
+    const b = await req.json<{ amount?: number; auto?: number | null }>().catch(() => ({}) as { amount?: number; auto?: number | null });
+    const me = await bank(env).me(uid);
+    if (!me) return fail('unauthorized', 401);
+    const auto = b.auto === null || b.auto === undefined ? null : Math.round(Number(b.auto));
+    const r = await crash(env).bet({ uid, name: me.user.firstName, photo: me.user.photoUrl }, Number(b.amount), auto);
+    return r.ok ? json({ balance: r.balance }) : fail(r.code, r.code === 'no_funds' ? 402 : 409, r.message);
+  }
+  if (path === '/api/live/crash/cashout' && method === 'POST') {
+    const r = await crash(env).cashout(uid);
+    return r.ok ? json({ balance: r.balance, at: r.at }) : fail(r.code, 409, r.message);
+  }
+
+  // --- Mines and Plinko ---
+  if (path === '/api/mines' && method === 'GET') {
+    return json(await bank(env).minesActive(uid));
+  }
+  if (path.startsWith('/api/mines/') && method === 'POST') {
+    const b = await req
+      .json<{ bet?: number; mines?: number; gameId?: string; tile?: number }>()
+      .catch(() => ({}) as { bet?: number; mines?: number; gameId?: string; tile?: number });
+    const action = path.slice('/api/mines/'.length);
+    const r =
+      action === 'start'
+        ? await bank(env).minesStart(uid, Number(b.bet), Number(b.mines))
+        : action === 'reveal'
+          ? await bank(env).minesReveal(uid, String(b.gameId ?? ''), Number(b.tile))
+          : action === 'cashout'
+            ? await bank(env).minesCashout(uid, String(b.gameId ?? ''))
+            : null;
+    if (!r) return fail('not_found', 404);
+    return r.ok ? json(r.value) : fail(r.code, r.code === 'no_funds' ? 402 : 409, r.message);
+  }
+  if (path === '/api/plinko/drop' && method === 'POST') {
+    const b = await req.json<{ bet?: number; risk?: string }>().catch(() => ({}) as { bet?: number; risk?: string });
+    const r = await bank(env).plinkoDrop(uid, Number(b.bet), String(b.risk) as PlinkoRisk);
+    return r.ok ? json(r.value) : fail(r.code, r.code === 'no_funds' ? 402 : 409, r.message);
   }
 
   // --- Top-ups ---

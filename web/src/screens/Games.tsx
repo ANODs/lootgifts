@@ -18,9 +18,9 @@ const MODES: Mode[] = [
   { id: 'roulette', name: 'Рулетка', pitch: 'Общий стол: красное ×2, чёрное ×2, зелёное ×14.', stat: 'RTP 93,3%', kind: 'Живой стол', felt: ['#0f5a3c', '#0a3a28'], glyph: '◉' },
   { id: 'honeypot', name: 'Honeypot', pitch: 'Все вкладывают в один банк. Больше вклад — выше шанс забрать всё.', stat: 'Комиссия 5%', kind: 'PvP', felt: ['#6a4a0a', '#3b2806'], glyph: '⬢' },
   { id: 'poker', name: 'Видеопокер', pitch: 'Jacks or Better. Пять карт, один обмен.', stat: 'RTP 97,3%', kind: 'Соло', felt: ['#1c3f8a', '#132a5c'], glyph: '♠' },
-  { name: 'Мины', pitch: 'Открывай клетки, забирай множитель до взрыва.', stat: 'RTP 96%', kind: 'Соло', felt: ['#5a1f4a', '#3b1431'], glyph: '✦' },
-  { name: 'Плинко', pitch: 'Шарик падает по пинам в лунку с множителем.', stat: 'RTP 96%', kind: 'Соло', felt: ['#6a3a0e', '#452607'], glyph: '●' },
-  { name: 'Краш', pitch: 'Общий раунд: множитель растёт, успей выйти.', stat: 'RTP 95%', kind: 'Живой стол', felt: ['#6b1328', '#460c1a'], glyph: '↗' },
+  { id: 'crash', name: 'Краш', pitch: 'Общий раунд: множитель растёт, успей забрать до падения.', stat: 'RTP 96%', kind: 'Живой стол', felt: ['#6b1328', '#460c1a'], glyph: '↗' },
+  { id: 'mines', name: 'Мины', pitch: 'Открывай клетки, забирай множитель до взрыва.', stat: 'RTP 96%', kind: 'Соло', felt: ['#5a1f4a', '#3b1431'], glyph: '✦' },
+  { id: 'plinko', name: 'Плинко', pitch: 'Шарик падает по пинам в лунку с множителем.', stat: 'RTP 96%', kind: 'Соло', felt: ['#6a3a0e', '#452607'], glyph: '●' },
 ];
 
 export function Games() {
@@ -37,7 +37,6 @@ export function Games() {
             disabled={!m.id}
             onClick={() => {
               if (!m.id) return;
-              haptic.tap();
               setState({ game: m.id });
             }}
             className={`press relative flex min-h-[176px] flex-col justify-between overflow-hidden rounded-card border p-3.5 text-left ${

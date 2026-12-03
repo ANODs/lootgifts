@@ -34,13 +34,31 @@ function PotBar({ state, myId }: { state: HoneypotState; myId: number | undefine
     const total = 4 + target; // four passes across the bar, then land
     const t0 = performance.now();
     const dur = 5000;
+    let lastOwner = -1;
+    const ownerAt = (p: number) => {
+      let acc = 0;
+      for (let i = 0; i < state.entries.length; i++) {
+        acc += state.entries[i].amount / state.total;
+        if (p < acc) return i;
+      }
+      return state.entries.length - 1;
+    };
     const tick = (now: number) => {
       const t = Math.min(1, (now - t0) / dur);
       const d = total * (1 - Math.pow(1 - t, 3));
       const phase = d % 2;
-      setPos(phase <= 1 ? phase : 2 - phase);
+      const p = phase <= 1 ? phase : 2 - phase;
+      setPos(p);
+      const owner = ownerAt(p);
+      if (owner !== lastOwner) {
+        if (lastOwner !== -1) haptic.soft();
+        lastOwner = owner;
+      }
       if (t < 1) raf.current = requestAnimationFrame(tick);
-      else setPos(target);
+      else {
+        setPos(target);
+        haptic.heavy();
+      }
     };
     raf.current = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf.current);
@@ -95,7 +113,6 @@ export function Honeypot() {
     if (chip > balance) return setError('Не хватает билетов.');
     setBusy(true);
     setError(null);
-    haptic.tap();
     try {
       const r = await api.liveBet('honeypot', chip);
       setState({ balance: r.balance });

@@ -70,9 +70,62 @@ export function askWriteAccess(): Promise<boolean> {
   });
 }
 
+type Impact = 'light' | 'medium' | 'heavy' | 'rigid' | 'soft';
+const VIBRATE: Record<Impact, number> = { light: 10, medium: 20, heavy: 40, rigid: 20, soft: 8 };
+
+function vibrate(p: number | number[]) {
+  try {
+    navigator.vibrate?.(p);
+  } catch {
+    /* not allowed here */
+  }
+}
+
+/**
+ * Tactile feedback. Uses Telegram's HapticFeedback; where it is missing (some
+ * Android clients, a plain browser) falls back to navigator.vibrate.
+ */
 export const haptic = {
-  tap: () => tg?.HapticFeedback?.impactOccurred('light'),
-  select: () => tg?.HapticFeedback?.selectionChanged(),
-  success: () => tg?.HapticFeedback?.notificationOccurred('success'),
-  error: () => tg?.HapticFeedback?.notificationOccurred('error'),
+  impact(style: Impact = 'light') {
+    const h = tg?.HapticFeedback;
+    if (h) h.impactOccurred(style);
+    else vibrate(VIBRATE[style]);
+  },
+  tap: () => haptic.impact('light'),
+  soft: () => haptic.impact('soft'),
+  heavy: () => haptic.impact('heavy'),
+  select() {
+    const h = tg?.HapticFeedback;
+    if (h) h.selectionChanged();
+    else vibrate(8);
+  },
+  success() {
+    const h = tg?.HapticFeedback;
+    if (h) h.notificationOccurred('success');
+    else vibrate([40, 40]);
+  },
+  error() {
+    const h = tg?.HapticFeedback;
+    if (h) h.notificationOccurred('error');
+    else vibrate([50, 80, 50]);
+  },
+  warning() {
+    const h = tg?.HapticFeedback;
+    if (h) h.notificationOccurred('warning');
+    else vibrate([40, 80]);
+  },
 };
+
+/** Every enabled button gives a light tap, like the old app; marked ones opt out. */
+export function installTapHaptics() {
+  document.addEventListener(
+    'click',
+    (e) => {
+      const el = (e.target as Element | null)?.closest('button, [role="tab"], a');
+      if (!el || (el as HTMLButtonElement).disabled || el.closest('[data-haptic="off"]')) return;
+      haptic.tap();
+    },
+    { capture: true },
+  );
+}
+

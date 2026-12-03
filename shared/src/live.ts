@@ -94,3 +94,29 @@ export interface HoneypotState {
 }
 
 export type LiveState = RouletteState | HoneypotState;
+
+// --- Crash: one rising multiplier for everyone ------------------------------
+
+export interface CrashBetView extends LivePlayer {
+  amount: number;
+  /** Auto cash-out target, hundredths. */
+  auto: number | null;
+  /** Multiplier the player cashed out at, hundredths. */
+  cashedAt: number | null;
+  payout: number;
+}
+
+export interface CrashState {
+  game: 'crash';
+  round: number;
+  phase: 'betting' | 'running' | 'crashed';
+  endsAt: number;
+  now: number;
+  /** Server time (ms) the multiplier started rising; the app draws it from here. */
+  startedAt: number | null;
+  hash: string;
+  bets: CrashBetView[];
+  /** Revealed once crashed, hundredths. */
+  crash: number | null;
+  history: { round: number; crash: number; hash: string; seed: string }[];
+}

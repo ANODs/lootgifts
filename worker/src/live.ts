@@ -11,11 +11,13 @@ import {
   potWinner,
   ROULETTE_SLOTS,
   slotColor,
+  type CrashState,
   type HoneypotState,
   type LiveColor,
   type LivePlayer,
   type RouletteState,
 } from '@lootgifts/shared/live';
+import { crashAt, crashPoint, crashTime } from '@lootgifts/shared/modes';
 import { bank, int, type Env } from './env';
 
 const ROULETTE_BET_MS = 15_000;
@@ -342,5 +344,162 @@ export class Honeypot extends LiveTable<HState> {
       return;
     }
     if (s.endsAt > now) await this.schedule(s.endsAt);
+  }
+}
+
+// --- Crash --------------------------------------------------------------------
+
+const CRASH_BET_MS = 8_000;
+const CRASH_SHOW_MS = 3_500;
+
+/** `secret` is the crash point of a running round; it never leaves the object until the crash. */
+type CState = Omit<CrashState, 'now'> & { secret: number | null };
+
+export class CrashTable extends LiveTable<CState> {
+  protected initial(round: number): CState {
+    return { game: 'crash', round, phase: 'betting', endsAt: 0, startedAt: null, hash: '', bets: [], crash: null, history: [], secret: null };
+  }
+
+  protected view() {
+    const { secret: _s, ...pub } = this.state;
+    return { ...pub, now: Date.now() } as CState & { now: number };
+  }
+
+  protected async wake() {
+    if (this.state.phase === 'betting' && (this.state.endsAt === 0 || this.state.endsAt < Date.now() - 1000) && this.state.bets.length === 0) {
+      this.state.hash = this.state.hash || (await sha256Hex(this.seed));
+      this.state.endsAt = Date.now() + CRASH_BET_MS;
+      await this.save();
+      this.broadcast();
+    }
+    if (this.state.endsAt) await this.schedule(this.nextWake());
+  }
+
+  /** The next moment something happens: end of betting, an auto cash-out, or the crash. */
+  private nextWake(): number {
+    const s = this.state;
+    if (s.phase !== 'running' || s.startedAt === null || s.secret === null) return s.endsAt;
+    const crashMs = s.startedAt + crashTime(s.secret);
+    const autos = s.bets
+      .filter((b) => b.cashedAt === null && b.auto !== null && b.auto <= s.secret!)
+      .map((b) => s.startedAt! + crashTime(b.auto!));
+    return Math.min(crashMs, ...autos);
+  }
+
+  async bet(player: LivePlayer, amount: number, auto: number | null): Promise<BetResult> {
+    await this.loaded;
+    const min = int(this.env.GAME_MIN_BET, 10);
+    const max = int(this.env.GAME_MAX_BET, 1000);
+    if (!Number.isSafeInteger(amount) || amount < min || amount > max) {
+      return { ok: false, code: 'bad_stake', message: `Ставка — от ${min} до ${max} билетов.` };
+    }
+    if (auto !== null && (!Number.isInteger(auto) || auto < 101 || auto > 100_000)) {
+      return { ok: false, code: 'bad_stake', message: 'Автовывод — от ×1.01.' };
+    }
+    await this.wake();
+    const s = this.state;
+    if (s.phase !== 'betting' || Date.now() > s.endsAt - 300) {
+      return { ok: false, code: 'closed', message: 'Раунд уже идёт — ставка будет в следующем.' };
+    }
+    if (s.bets.some((b) => b.uid === player.uid)) return { ok: false, code: 'bad_stake', message: 'Вы уже в этом раунде.' };
+    const round = s.round;
+    const ref = `live-c:${round}:${player.uid}`;
+    const r = await bank(this.env).liveDebit(player.uid, amount, ref, 'Краш: ставка');
+    if (!r.ok) return { ok: false, code: r.code, message: r.message };
+    if (this.state.round !== round || this.state.phase !== 'betting') {
+      await bank(this.env).liveCredit([{ userId: player.uid, amount, ref: `${ref}:back`, note: 'Краш: возврат ставки', kind: 'refund' }]);
+      return { ok: false, code: 'closed', message: 'Раунд уже идёт — ставка будет в следующем.' };
+    }
+    this.state.bets.push({ ...player, amount, auto, cashedAt: null, payout: 0 });
+    await this.save();
+    this.broadcast();
+    return { ok: true, balance: r.value.balance };
+  }
+
+  private async pay(uid: number, at: number) {
+    const s = this.state;
+    const b = s.bets.find((x) => x.uid === uid && x.cashedAt === null);
+    if (!b) return;
+    b.cashedAt = at;
+    b.payout = Math.floor((b.amount * at) / 100);
+    await bank(this.env).liveCredit([
+      { userId: uid, amount: b.payout, ref: `live-c:${s.round}:${uid}:out`, note: `Краш: забрал ×${(at / 100).toFixed(2)}` },
+    ]);
+  }
+
+  async cashout(uid: number): Promise<BetResult & { at?: number }> {
+    await this.loaded;
+    const s = this.state;
+    if (s.phase !== 'running' || s.startedAt === null || s.secret === null) {
+      return { ok: false, code: 'closed', message: 'Сейчас нечего забирать.' };
+    }
+    const b = s.bets.find((x) => x.uid === uid);
+    if (!b || b.cashedAt !== null) return { ok: false, code: 'closed', message: 'Ставки в этом раунде нет или она уже забрана.' };
+    const now = Date.now();
+    const crashMs = s.startedAt + crashTime(s.secret);
+    if (now >= crashMs) return { ok: false, code: 'closed', message: 'Не успели — раунд уже упал.' };
+    let at = Math.min(crashAt(now - s.startedAt), s.secret);
+    if (b.auto !== null && b.auto <= at) at = b.auto; // the auto target was reached first
+    await this.pay(uid, at);
+    await this.save();
+    this.broadcast();
+    const me = await bank(this.env).me(uid);
+    return { ok: true, balance: me?.balance ?? 0, at };
+  }
+
+  protected async tick(now: number) {
+    const s = this.state;
+    if (s.phase === 'betting' && s.endsAt && now >= s.endsAt) {
+      if (s.bets.length === 0 && this.watchers() === 0) {
+        s.endsAt = 0;
+        await this.save();
+        return;
+      }
+      if (s.bets.length === 0) {
+        s.endsAt = now + CRASH_BET_MS;
+        await this.save();
+        this.broadcast();
+        return this.schedule(s.endsAt);
+      }
+      const rng = await roundRandom(this.seed, 'crash', s.round);
+      s.secret = crashPoint(await rng.int(2 ** 32));
+      s.phase = 'running';
+      s.startedAt = now + 300; // a beat for everyone to see "go"
+      s.endsAt = 0;
+      await this.save();
+      this.broadcast();
+      return this.schedule(this.nextWake());
+    }
+    if (s.phase === 'running' && s.startedAt !== null && s.secret !== null) {
+      const m = crashAt(now - s.startedAt);
+      // Auto cash-outs whose target has been reached (and is not above the crash).
+      for (const b of s.bets) {
+        if (b.cashedAt === null && b.auto !== null && b.auto <= Math.min(m, s.secret)) await this.pay(b.uid, b.auto);
+      }
+      if (now >= s.startedAt + crashTime(s.secret)) {
+        s.phase = 'crashed';
+        s.crash = s.secret;
+        s.endsAt = now + CRASH_SHOW_MS;
+        await this.save();
+        this.broadcast();
+        return this.schedule(s.endsAt);
+      }
+      await this.save();
+      this.broadcast();
+      return this.schedule(this.nextWake());
+    }
+    if (s.phase === 'crashed' && now >= s.endsAt) {
+      const done = { round: s.round, crash: s.crash!, hash: s.hash, seed: this.seed };
+      const hash = await this.newSeed();
+      this.state = {
+        ...this.initial(s.round + 1),
+        hash,
+        endsAt: this.watchers() ? now + CRASH_BET_MS : 0,
+        history: [done, ...s.history].slice(0, HISTORY),
+      };
+      await this.save();
+      this.broadcast();
+      if (this.state.endsAt) return this.schedule(this.state.endsAt);
+    }
   }
 }

@@ -11,6 +11,8 @@ import type {
   LuckyResponse,
   MarketResponse,
   OrderStatus,
+  MinesView,
+  PlinkoResponse,
   PokerHandView,
   PokerResponse,
   RoundProof,
@@ -20,6 +22,15 @@ import type { FairRotation, FairState } from '@lootgifts/shared/fair';
 import { roundRandom, sha256Hex, shuffled, toHex } from '@lootgifts/shared/fair';
 import { drawHand, evaluate, HAND_NAMES, PAYTABLE, type HandRank } from '@lootgifts/shared/poker';
 import { colorOf, roulettePayout, validBet, type RouletteBet } from '@lootgifts/shared/roulette';
+import {
+  MINES_TILES,
+  minesMultiplier,
+  minesPayout,
+  PLINKO_ROWS,
+  PLINKO_TABLES,
+  plinkoPayout,
+  type PlinkoRisk,
+} from '@lootgifts/shared/modes';
 import { LUCKY_DEFAULTS, luckyQuote, ROLL_SPACE } from '@lootgifts/shared/luckyBuy';
 import { toMicros } from '@lootgifts/shared/pricing';
 import { maxGramMicros, microsToDecimal, SNAPSHOT_KEY, toItem, type Snapshot } from './catalog';
@@ -162,6 +173,21 @@ CREATE TABLE IF NOT EXISTS topups (
   updated_at  INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS topups_pending ON topups(status, created_at);
+CREATE TABLE IF NOT EXISTS mines_games (
+  id          TEXT    PRIMARY KEY,
+  user_id     INTEGER NOT NULL,
+  bet         INTEGER NOT NULL,
+  mines       INTEGER NOT NULL,
+  layout      TEXT    NOT NULL,           -- JSON: tiles that hide mines
+  revealed    TEXT    NOT NULL,           -- JSON: safe tiles opened so far
+  status      TEXT    NOT NULL,           -- active | lost | cashed
+  payout      INTEGER,
+  nonce       INTEGER NOT NULL,
+  client_seed TEXT    NOT NULL,
+  seed_hash   TEXT    NOT NULL,
+  ts          INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS mines_open ON mines_games(user_id, status);
 `;
 
 const ACTIVE = `('queued','bought','sending')`;
@@ -481,8 +507,8 @@ export class Bank extends DurableObject<Env> {
   /** Reveals the current server seed and starts a new one. */
   async rotateSeed(userId: number, clientSeed?: string): Promise<Placed<FairRotation>> {
     await this.ensureFair(userId);
-    if (this.openHand(userId)) {
-      return { ok: false, code: 'bad_stake', message: 'Сначала доиграйте раздачу в видеопокере.' };
+    if (this.openHand(userId) || this.openMines(userId)) {
+      return { ok: false, code: 'bad_stake', message: 'Сначала доиграйте начатую игру.' };
     }
     const seed = toHex(crypto.getRandomValues(new Uint8Array(32)));
     const hash = await sha256Hex(seed);
@@ -680,6 +706,179 @@ export class Bank extends DurableObject<Env> {
     });
     const done = this.sql.exec('SELECT * FROM poker_hands WHERE id = ?', handId).one();
     return { ok: true, value: { hand: this.handView(done), balance } };
+  }
+
+  // --- Mines ----------------------------------------------------------------
+
+  private minesView(g: Row): MinesView {
+    const status = String(g.status) as MinesView['status'];
+    const revealed = JSON.parse(String(g.revealed)) as number[];
+    const mines = Number(g.mines);
+    return {
+      id: String(g.id),
+      bet: Number(g.bet),
+      mines,
+      revealed,
+      status,
+      multiplier: minesMultiplier(mines, revealed.length),
+      next: revealed.length < MINES_TILES - mines ? minesMultiplier(mines, revealed.length + 1) : null,
+      payout: g.payout === null ? null : Number(g.payout),
+      // Mine positions only once the game is over.
+      layout: status === 'active' ? null : (JSON.parse(String(g.layout)) as number[]),
+      proof: { nonce: Number(g.nonce), clientSeed: String(g.client_seed), serverSeedHash: String(g.seed_hash) },
+    };
+  }
+
+  private openMines(userId: number): Row | undefined {
+    return this.sql
+      .exec(`SELECT * FROM mines_games WHERE user_id = ? AND status = 'active' ORDER BY ts DESC LIMIT 1`, userId)
+      .toArray()[0];
+  }
+
+  minesActive(userId: number): { game: MinesView | null; balance: number } {
+    const g = this.openMines(userId);
+    return { game: g ? this.minesView(g) : null, balance: this.me(userId)?.balance ?? 0 };
+  }
+
+  async minesStart(userId: number, bet: number, mines: number): Promise<Placed<{ game: MinesView; balance: number }>> {
+    const open = this.openMines(userId);
+    if (open) return { ok: true, value: { game: this.minesView(open), balance: this.me(userId)?.balance ?? 0 } };
+    const user = this.userRow(userId);
+    if (!user) return { ok: false, code: 'no_user', message: 'Войдите заново.' };
+    const { min, max } = this.gameLimits();
+    if (!Number.isSafeInteger(bet) || bet < min || bet > max) {
+      return { ok: false, code: 'bad_stake', message: `Ставка — от ${min} до ${max} билетов.` };
+    }
+    if (!Number.isInteger(mines) || mines < 1 || mines > 24) return { ok: false, code: 'bad_stake', message: 'Мин — от 1 до 24.' };
+    if (Number(user.balance) < bet) return { ok: false, code: 'no_funds', message: 'Не хватает билетов.' };
+    await this.ensureFair(userId);
+    const round = this.takeRound(userId);
+    const layout = (await shuffled(await roundRandom(round.serverSeed, round.proof.clientSeed, round.proof.nonce), MINES_TILES, mines)).sort(
+      (a, b) => a - b,
+    );
+    const nowSec = Math.floor(Date.now() / 1000);
+    try {
+      const out = this.ctx.storage.transactionSync(() => {
+        const raced = this.openMines(userId);
+        if (raced) return { game: raced, balance: Number(this.userRow(userId)!.balance) };
+        const id = randomId(9);
+        const r = this.applyInTx(userId, -bet, 'game_bet', `mines:${id}`, `Мины: ставка, ${mines} мин`, nowSec);
+        this.sql.exec(
+          `INSERT INTO mines_games (id, user_id, bet, mines, layout, revealed, status, nonce, client_seed, seed_hash, ts)
+           VALUES (?, ?, ?, ?, ?, '[]', 'active', ?, ?, ?, ?)`,
+          id,
+          userId,
+          bet,
+          mines,
+          JSON.stringify(layout),
+          round.proof.nonce,
+          round.proof.clientSeed,
+          round.proof.serverSeedHash,
+          nowSec,
+        );
+        return { game: this.sql.exec('SELECT * FROM mines_games WHERE id = ?', id).one(), balance: r.balance };
+      });
+      return { ok: true, value: { game: this.minesView(out.game), balance: out.balance } };
+    } catch (e) {
+      return this.placeError(e);
+    }
+  }
+
+  private minesFinish(g: Row, status: 'lost' | 'cashed', revealed: number[], nowSec: number): number {
+    const bet = Number(g.bet);
+    const mines = Number(g.mines);
+    const payout = status === 'cashed' ? minesPayout(bet, mines, revealed.length) : 0;
+    return this.ctx.storage.transactionSync(() => {
+      this.sql.exec(
+        'UPDATE mines_games SET status = ?, revealed = ?, payout = ? WHERE id = ?',
+        status,
+        JSON.stringify(revealed),
+        payout,
+        g.id,
+      );
+      const proof = { nonce: Number(g.nonce), clientSeed: String(g.client_seed), serverSeedHash: String(g.seed_hash) };
+      this.recordRound(Number(g.user_id), 'mines', proof, bet, payout, { mines, layout: JSON.parse(String(g.layout)), revealed }, nowSec);
+      if (payout > 0) {
+        return this.applyInTx(Number(g.user_id), payout, 'game_win', `mines:${g.id}`, `Мины: забрал ×${(minesMultiplier(mines, revealed.length) / 100).toFixed(2)}`, nowSec)
+          .balance;
+      }
+      return Number(this.userRow(Number(g.user_id))!.balance);
+    });
+  }
+
+  minesReveal(userId: number, gameId: string, tile: number): Placed<{ game: MinesView; balance: number }> {
+    const g = this.sql.exec(`SELECT * FROM mines_games WHERE id = ? AND user_id = ?`, gameId, userId).toArray()[0];
+    if (!g) return { ok: false, code: 'not_found', message: 'Игра не найдена.' };
+    const balance0 = Number(this.userRow(userId)?.balance ?? 0);
+    if (g.status !== 'active') return { ok: true, value: { game: this.minesView(g), balance: balance0 } };
+    if (!Number.isInteger(tile) || tile < 0 || tile >= MINES_TILES) return { ok: false, code: 'bad_stake', message: 'Нет такой клетки.' };
+    const layout = JSON.parse(String(g.layout)) as number[];
+    const revealed = JSON.parse(String(g.revealed)) as number[];
+    if (revealed.includes(tile)) return { ok: true, value: { game: this.minesView(g), balance: balance0 } };
+    const nowSec = Math.floor(Date.now() / 1000);
+    let balance = balance0;
+    if (layout.includes(tile)) {
+      balance = this.minesFinish(g, 'lost', revealed, nowSec);
+    } else {
+      revealed.push(tile);
+      if (revealed.length === MINES_TILES - Number(g.mines)) balance = this.minesFinish(g, 'cashed', revealed, nowSec);
+      else this.sql.exec('UPDATE mines_games SET revealed = ? WHERE id = ?', JSON.stringify(revealed), gameId);
+    }
+    const after = this.sql.exec('SELECT * FROM mines_games WHERE id = ?', gameId).one();
+    const view = this.minesView(after);
+    // A lost game shows which tile blew up.
+    return { ok: true, value: { game: { ...view, hit: layout.includes(tile) ? tile : null }, balance } };
+  }
+
+  minesCashout(userId: number, gameId: string): Placed<{ game: MinesView; balance: number }> {
+    const g = this.sql.exec(`SELECT * FROM mines_games WHERE id = ? AND user_id = ?`, gameId, userId).toArray()[0];
+    if (!g) return { ok: false, code: 'not_found', message: 'Игра не найдена.' };
+    if (g.status !== 'active') {
+      return { ok: true, value: { game: this.minesView(g), balance: Number(this.userRow(userId)?.balance ?? 0) } };
+    }
+    const revealed = JSON.parse(String(g.revealed)) as number[];
+    if (!revealed.length) return { ok: false, code: 'bad_stake', message: 'Откройте хотя бы одну клетку.' };
+    const balance = this.minesFinish(g, 'cashed', revealed, Math.floor(Date.now() / 1000));
+    return { ok: true, value: { game: this.minesView(this.sql.exec('SELECT * FROM mines_games WHERE id = ?', gameId).one()), balance } };
+  }
+
+  // --- Plinko ---------------------------------------------------------------
+
+  async plinkoDrop(userId: number, bet: number, risk: PlinkoRisk): Promise<Placed<PlinkoResponse>> {
+    const user = this.userRow(userId);
+    if (!user) return { ok: false, code: 'no_user', message: 'Войдите заново.' };
+    if (!(risk in PLINKO_TABLES)) return { ok: false, code: 'bad_stake', message: 'Неизвестный риск.' };
+    const { min, max } = this.gameLimits();
+    if (!Number.isSafeInteger(bet) || bet < min || bet > max) {
+      return { ok: false, code: 'bad_stake', message: `Ставка — от ${min} до ${max} билетов.` };
+    }
+    if (Number(user.balance) < bet) return { ok: false, code: 'no_funds', message: 'Не хватает билетов.' };
+    await this.ensureFair(userId);
+    const round = this.takeRound(userId);
+    const rng = await roundRandom(round.serverSeed, round.proof.clientSeed, round.proof.nonce);
+    const path: number[] = [];
+    for (let i = 0; i < PLINKO_ROWS; i++) path.push(await rng.int(2)); // 0 = left, 1 = right
+    const bin = path.reduce((a, b) => a + b, 0);
+    const payout = plinkoPayout(bet, risk, bin);
+    const nowSec = Math.floor(Date.now() / 1000);
+    try {
+      const balance = this.ctx.storage.transactionSync(() => {
+        const delta = payout - bet;
+        const r = this.applyInTx(
+          userId,
+          delta,
+          delta > 0 ? 'game_win' : 'game_bet',
+          `plinko:${userId}:${round.proof.serverSeedHash.slice(0, 12)}:${round.proof.nonce}`,
+          `Плинко: ×${(PLINKO_TABLES[risk][bin] / 100).toFixed(2)}`,
+          nowSec,
+        );
+        this.recordRound(userId, 'plinko', round.proof, bet, payout, { risk, path, bin }, nowSec);
+        return r.balance;
+      });
+      return { ok: true, value: { path, bin, multiplier: PLINKO_TABLES[risk][bin], payout, bet, balance, proof: round.proof } };
+    } catch (e) {
+      return this.placeError(e);
+    }
   }
 
   // --- Live tables (stakes and payouts; the tables keep their own state) ---

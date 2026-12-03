@@ -31,7 +31,6 @@ function StarsPanel({ options }: { options: TopupOptions | null }) {
     if (busy || !tg?.openInvoice) return;
     setBusy(packId);
     setNote(null);
-    haptic.tap();
     try {
       const { link } = await api.starsInvoice(packId);
       const before = getState().balance;

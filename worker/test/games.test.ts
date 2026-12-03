@@ -182,3 +182,81 @@ describe('honeypot', () => {
     expect(potPrize(1234)).toBe(1173);
   });
 });
+
+import {
+  crashAt,
+  crashPoint,
+  crashTime,
+  minesMultiplier,
+  MINES_TILES,
+  PLINKO_ROWS,
+  PLINKO_TABLES,
+} from '@lootgifts/shared/modes';
+
+describe('mines', () => {
+  it('starts at x1 and grows with each safe tile', () => {
+    expect(minesMultiplier(3, 0)).toBe(100);
+    expect(minesMultiplier(3, 1)).toBeGreaterThan(100);
+    expect(minesMultiplier(3, 2)).toBeGreaterThan(minesMultiplier(3, 1));
+  });
+
+  it('pays 96% of fair odds', () => {
+    // one safe tile with 1 mine: fair 25/24 = 1.0417 -> x1.00 after the edge
+    expect(minesMultiplier(1, 1)).toBe(100);
+    // 24 mines, one safe tile: fair 25 -> x24.00
+    expect(minesMultiplier(24, 1)).toBe(2400);
+  });
+
+  it('returns at most 96% for any stopping point', () => {
+    for (const m of [1, 3, 5, 10, 24]) {
+      for (let k = 1; k <= MINES_TILES - m; k++) {
+        // chance to survive k picks times the multiplier
+        let survive = 1;
+        for (let i = 0; i < k; i++) survive *= (MINES_TILES - m - i) / (MINES_TILES - i);
+        expect(survive * (minesMultiplier(m, k) / 100), `m=${m} k=${k}`).toBeLessThanOrEqual(0.9601);
+      }
+    }
+  });
+});
+
+describe('plinko', () => {
+  const binom = (n: number, k: number) => {
+    let r = 1;
+    for (let i = 0; i < k; i++) r = (r * (n - i)) / (i + 1);
+    return r;
+  };
+  it.each(['low', 'medium', 'high'] as const)('%s returns about 96%%', (risk) => {
+    const t = PLINKO_TABLES[risk];
+    expect(t).toHaveLength(PLINKO_ROWS + 1);
+    const rtp = t.reduce((s, m, k) => s + (binom(PLINKO_ROWS, k) / 2 ** PLINKO_ROWS) * (m / 100), 0);
+    expect(rtp).toBeGreaterThan(0.955);
+    expect(rtp).toBeLessThan(0.97);
+  });
+});
+
+describe('crash', () => {
+  it('maps uniform draws to the 0.96/x distribution', () => {
+    expect(crashPoint(0)).toBe(100); // u=0 -> 0.96 -> floor at x1.00
+    expect(crashPoint(2 ** 31)).toBe(192); // u=0.5 -> 1.92
+    expect(crashPoint(2 ** 32 - 1)).toBe(100_000); // capped
+  });
+
+  it('returns 96% at any cash-out target', () => {
+    const N = 200_000;
+    for (const target of [150, 200, 500]) {
+      let back = 0;
+      for (let i = 0; i < N; i++) {
+        const u = Math.floor(((i + 0.5) / N) * 2 ** 32);
+        if (crashPoint(u) >= target) back += target / 100;
+      }
+      expect(back / N, `x${target / 100}`).toBeCloseTo(0.96, 2);
+    }
+  });
+
+  it('grows and inverts consistently', () => {
+    expect(crashAt(0)).toBe(100);
+    expect(crashAt(crashTime(200))).toBeGreaterThanOrEqual(199);
+    expect(crashAt(crashTime(1000) + 1)).toBeGreaterThanOrEqual(1000);
+    expect(Math.round(crashTime(200) / 1000)).toBe(10);
+  });
+});

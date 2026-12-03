@@ -4,10 +4,10 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { formatTickets } from '@lootgifts/shared/pricing';
-import { goBack, useBack, useCanGoBack } from './back';
+import { useBack } from './back';
 import { motion } from './motion';
 import { setState, useStore, type Game, type Tab } from './store';
-import { haptic, tg } from './tg';
+import { haptic } from './tg';
 import { TicketIcon } from './ui';
 
 export const TABS: { id: Tab; label: string; icon: ReactNode }[] = [
@@ -47,7 +47,14 @@ export const TABS: { id: Tab; label: string; icon: ReactNode }[] = [
   },
 ];
 
-export const GAME_TITLES: Record<Game, string> = { roulette: 'Рулетка', honeypot: 'Honeypot', poker: 'Видеопокер' };
+export const GAME_TITLES: Record<Game, string> = {
+  roulette: 'Рулетка',
+  honeypot: 'Honeypot',
+  crash: 'Краш',
+  mines: 'Мины',
+  plinko: 'Плинко',
+  poker: 'Видеопокер',
+};
 
 // --- Top bar -------------------------------------------------------------------
 
@@ -59,10 +66,7 @@ function BalancePill() {
   return (
     <button
       type="button"
-      onClick={() => {
-        haptic.tap();
-        setState({ topupOpen: true });
-      }}
+      onClick={() => setState({ topupOpen: true })}
       disabled={status !== 'ready'}
       aria-label={`Баланс ${balance} билетов. Пополнить`}
       className="press ticket-sm relative flex h-9 items-center gap-1.5 pl-3.5 pr-1 disabled:opacity-80"
@@ -88,18 +92,11 @@ function BalancePill() {
 export function TopBar() {
   const tab = useStore((s) => s.tab);
   const game = useStore((s) => s.game);
-  const canBack = useCanGoBack();
   const title = game ? GAME_TITLES[game] : TABS.find((t) => t.id === tab)!.label;
   return (
     <header className="glass-bar fixed inset-x-0 top-0 z-40" style={{ paddingTop: 'var(--safe-top)' }}>
       <div className="mx-auto flex h-14 max-w-[520px] items-center justify-between gap-3 px-4">
         <div className="flex min-w-0 items-center gap-2">
-          {/* Telegram shows its own Back button; a browser needs one on the page. */}
-          {!tg && canBack && (
-            <button type="button" onClick={goBack} aria-label="Назад" className="press -ml-1 text-xl font-bold text-muted">
-              ‹
-            </button>
-          )}
           <h1 key={title} className="font-display truncate text-[20px] font-bold" style={{ animation: 'fade 220ms ease' }}>
             {title}
           </h1>
@@ -196,7 +193,6 @@ export function Dock() {
   );
 
   function go(i: number) {
-    if (i !== active) haptic.select();
     setState({ tab: TABS[i].id });
   }
 
@@ -216,6 +212,7 @@ export function Dock() {
     d.lastX = e.clientX;
     d.lastT = now;
     const p = Math.max(0, Math.min(TABS.length - 1, d.startP + (e.clientX - d.startX) / SLOT));
+    if (Math.round(p) !== Math.round(motion.get())) haptic.select(); // a click as each tab passes
     motion.drag(p, v);
   };
   const onUp = (e: React.PointerEvent) => {
@@ -225,6 +222,7 @@ export function Dock() {
     e.currentTarget.releasePointerCapture?.(e.pointerId);
     const i = Math.round(motion.get());
     motion.release(i);
+    haptic.tap();
     go(i);
   };
 

@@ -33,11 +33,32 @@ function Strip({ slot, round, spinning }: { slot: number | null; round: number; 
   const jitter = useMemo(() => ((round * 9301 + 49297) % 233280) / 233280 - 0.5, [round]);
   const target = slot === null ? null : (LAPS - 2) * ROULETTE_SLOTS + slot;
   const centre = width / 2 - TILE / 2;
+  const inner = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!spinning || !inner.current) return;
+    let raf = 0;
+    let last = -1;
+    const t0 = performance.now();
+    const tick = () => {
+      const m = new DOMMatrixReadOnly(getComputedStyle(inner.current!).transform);
+      const tile = Math.floor((width / 2 - m.m41) / TILE);
+      if (tile !== last) {
+        if (last !== -1) haptic.soft();
+        last = tile;
+      }
+      if (performance.now() - t0 < 6000) raf = requestAnimationFrame(tick);
+      else haptic.heavy();
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [spinning, width]);
   const x = target === null ? -(ROULETTE_SLOTS * TILE) + centre : -(target * TILE) + centre + jitter * (TILE - 16);
 
   return (
     <div ref={box} className="relative h-20 overflow-hidden rounded-2xl border border-line bg-panel">
       <div
+        ref={inner}
         className="absolute inset-y-2 left-0 flex gap-1"
         style={{
           transform: `translateX(${x}px)`,
@@ -102,7 +123,6 @@ export function Roulette() {
     if (chip > balance) return setError('Не хватает билетов.');
     setBusy(color);
     setError(null);
-    haptic.tap();
     try {
       const r = await api.liveBet('roulette', chip, color);
       setState({ balance: r.balance });

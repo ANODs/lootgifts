@@ -27,6 +27,15 @@ async function verify(round: Round, serverSeed: string): Promise<boolean> {
   if ((await sha256Hex(serverSeed)) !== round.serverSeedHash) return false;
   const rng = await roundRandom(serverSeed, round.clientSeed, round.nonce);
   if (round.game === 'roulette') return (await rng.int(37)) === round.result.pocket;
+  if (round.game === 'mines') {
+    const layout = (await shuffled(rng, 25, Number(round.result.mines))).sort((a, b) => a - b);
+    return JSON.stringify(layout) === JSON.stringify(round.result.layout);
+  }
+  if (round.game === 'plinko') {
+    const path: number[] = [];
+    for (let i = 0; i < 12; i++) path.push(await rng.int(2));
+    return JSON.stringify(path) === JSON.stringify(round.result.path);
+  }
   const deck = await shuffled(rng, 52, 10);
   return JSON.stringify(deck) === JSON.stringify(round.result.deck);
 }
@@ -129,7 +138,13 @@ export function Fairness({ open, onClose }: { open: boolean; onClose: () => void
               return (
                 <li key={k} className="flex items-center justify-between gap-2 px-3 py-2 text-[12.5px]">
                   <span>
-                    {r.game === 'roulette' ? `Рулетка · ${r.result.pocket}` : `Покер · ${String(r.result.rank)}`}
+                    {r.game === 'roulette'
+                      ? `Рулетка · ${r.result.pocket}`
+                      : r.game === 'mines'
+                        ? `Мины · ${r.payout > 0 ? 'забрал' : 'взрыв'}`
+                        : r.game === 'plinko'
+                          ? `Плинко · лунка ${String(r.result.bin)}`
+                          : `Покер · ${String(r.result.rank)}`}
                     <span className="num text-muted"> · раунд {r.nonce}</span>
                   </span>
                   <span className={`num font-bold ${ok === undefined ? 'text-muted' : ok ? 'text-win' : 'text-hot'}`}>

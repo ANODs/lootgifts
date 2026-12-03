@@ -173,3 +173,34 @@ export interface GameLimits {
   minBet: number;
   maxBet: number;
 }
+
+export interface MinesView {
+  id: string;
+  bet: number;
+  mines: number;
+  /** Safe tiles opened so far (0–24). */
+  revealed: number[];
+  status: 'active' | 'lost' | 'cashed';
+  /** Current multiplier, hundredths. */
+  multiplier: number;
+  /** Multiplier after one more safe tile, hundredths; null when none are left. */
+  next: number | null;
+  payout: number | null;
+  /** Mine tiles, shown once the game is over. */
+  layout: number[] | null;
+  /** The tile that blew up, on the reveal that lost. */
+  hit?: number | null;
+  proof: RoundProof;
+}
+
+export interface PlinkoResponse {
+  /** 0 = left, 1 = right, one per row. */
+  path: number[];
+  bin: number;
+  /** Hundredths. */
+  multiplier: number;
+  payout: number;
+  bet: number;
+  balance: number;
+  proof: RoundProof;
+}

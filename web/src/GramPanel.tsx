@@ -52,7 +52,6 @@ function WalletButton() {
       <button
         type="button"
         onClick={() => {
-          haptic.tap();
           ui.openModal();
         }}
         className="press flex h-[68px] items-center gap-3 rounded-2xl border-2 border-dashed border-gram/60 bg-gram/10 px-4 text-left"
@@ -156,7 +155,6 @@ function Panel({ ticketsPerGram, minGram }: { ticketsPerGram: number; minGram: n
     if (amount < minGram) return setNote(`Минимум ${minGram} GRAM.`);
     setNote(null);
     setPhase('signing');
-    haptic.tap();
     try {
       // A fresh deposit id per payment: it is what ties the transfer to this player.
       const t = await api.gramTopup();

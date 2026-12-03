@@ -40,7 +40,6 @@ export function Earn() {
   async function watch() {
     if (busy) return;
     setNote(null);
-    haptic.tap();
     setPhase('starting');
     try {
       const start = await api.adStart();

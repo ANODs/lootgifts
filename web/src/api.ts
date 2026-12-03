@@ -6,6 +6,8 @@ import type {
   LuckyResponse,
   MarketResponse,
   OrdersResponse,
+  MinesView,
+  PlinkoResponse,
   PokerResponse,
   PublicConfig,
   RouletteSpinResponse,
@@ -31,7 +33,7 @@ export class ApiError extends Error {
 let token: string | null = null;
 
 /** WebSocket address of a live table. */
-export function liveUrl(game: 'roulette' | 'honeypot'): string {
+export function liveUrl(game: 'roulette' | 'honeypot' | 'crash'): string {
   const http = BASE || location.origin;
   return `${http.replace(/^http/, 'ws')}/api/live/${game}/ws`;
 }
@@ -68,7 +70,7 @@ export interface Me {
 }
 
 export interface Round {
-  game: 'roulette' | 'poker';
+  game: 'roulette' | 'poker' | 'mines' | 'plinko';
   nonce: number;
   clientSeed: string;
   serverSeedHash: string;
@@ -123,6 +125,18 @@ export const api = {
   deal: (bet: number) => request<PokerResponse>('/api/poker/deal', { method: 'POST', body: JSON.stringify({ bet }) }),
   draw: (handId: string, hold: boolean[]) =>
     request<PokerResponse>('/api/poker/draw', { method: 'POST', body: JSON.stringify({ handId, hold }) }),
+  crashBet: (amount: number, auto: number | null) =>
+    request<{ balance: number }>('/api/live/crash/bet', { method: 'POST', body: JSON.stringify({ amount, auto }) }),
+  crashCashout: () => request<{ balance: number; at: number }>('/api/live/crash/cashout', { method: 'POST' }),
+  mines: () => request<{ game: MinesView | null; balance: number }>('/api/mines'),
+  minesStart: (bet: number, mines: number) =>
+    request<{ game: MinesView; balance: number }>('/api/mines/start', { method: 'POST', body: JSON.stringify({ bet, mines }) }),
+  minesReveal: (gameId: string, tile: number) =>
+    request<{ game: MinesView; balance: number }>('/api/mines/reveal', { method: 'POST', body: JSON.stringify({ gameId, tile }) }),
+  minesCashout: (gameId: string) =>
+    request<{ game: MinesView; balance: number }>('/api/mines/cashout', { method: 'POST', body: JSON.stringify({ gameId }) }),
+  plinko: (bet: number, risk: string) =>
+    request<PlinkoResponse>('/api/plinko/drop', { method: 'POST', body: JSON.stringify({ bet, risk }) }),
   liveBet: (game: 'roulette' | 'honeypot', amount: number, color?: string) =>
     request<{ balance: number }>(`/api/live/${game}/bet`, { method: 'POST', body: JSON.stringify({ amount, color }) }),
   topupOptions: () => request<TopupOptions>('/api/topup/options'),

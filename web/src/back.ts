@@ -3,7 +3,7 @@
 // is shown while the stack is not empty; Escape does the same in a browser.
 
 import { useEffect, useRef, useSyncExternalStore } from 'react';
-import { tg } from './tg';
+import { haptic, tg } from './tg';
 
 interface Entry {
   id: number;
@@ -16,7 +16,9 @@ let seq = 0;
 let installed = false;
 
 function top() {
-  stack.at(-1)?.run();
+  if (!stack.length) return;
+  haptic.tap();
+  stack.at(-1)!.run();
 }
 
 function sync() {

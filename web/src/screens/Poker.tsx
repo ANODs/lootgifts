@@ -85,9 +85,9 @@ export function Poker() {
     if (bet > balance) return setError('Не хватает билетов.');
     setBusy(true);
     setError(null);
-    haptic.tap();
     try {
       const r = await api.deal(bet);
+      haptic.impact('medium');
       setHand(r.hand);
       setHold([false, false, false, false, false]);
       setState({ balance: r.balance });
@@ -102,7 +102,6 @@ export function Poker() {
     if (busy || !hand) return;
     setBusy(true);
     setError(null);
-    haptic.tap();
     try {
       const r = await api.draw(hand.id, hold);
       setHand(r.hand);

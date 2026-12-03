@@ -7,12 +7,15 @@ import { Games } from './screens/Games';
 import { Market } from './screens/Market';
 import { Profile } from './screens/Profile';
 import { setState, useStore, type Game, type Tab } from './store';
-import { askWriteAccess, initTelegram, tg } from './tg';
+import { askWriteAccess, initTelegram, installTapHaptics, tg } from './tg';
 import { Canvas, Dock, GamePage, TopBar } from './shell';
 import { TopupSheet } from './Topup';
 import { Honeypot } from './screens/Honeypot';
 import { Poker } from './screens/Poker';
 import { Roulette } from './screens/Roulette';
+import { Crash } from './screens/Crash';
+import { Mines } from './screens/Mines';
+import { Plinko } from './screens/Plinko';
 
 let booted = false;
 
@@ -20,10 +23,13 @@ async function boot() {
   if (booted) return; // StrictMode runs effects twice in development
   booted = true;
   initTelegram();
+  installTapHaptics();
   // Deep links: t.me/<bot>?startapp=market opens that tab.
   const start = tg?.initDataUnsafe.start_param ?? new URLSearchParams(location.search).get('startapp');
   if (start && ['earn', 'games', 'market', 'profile'].includes(start)) setState({ tab: start as Tab });
-  if (start && ['roulette', 'honeypot', 'poker'].includes(start)) setState({ tab: 'games', game: start as Game });
+  if (start && ['roulette', 'honeypot', 'crash', 'mines', 'plinko', 'poker'].includes(start)) {
+    setState({ tab: 'games', game: start as Game });
+  }
 
   api
     .config()
@@ -60,7 +66,21 @@ function App() {
     <>
       <Canvas panels={{ earn: <Earn />, games: <Games />, market: <Market />, profile: <Profile /> }} />
       <GamePage
-        render={(g) => (g === 'roulette' ? <Roulette /> : g === 'honeypot' ? <Honeypot /> : <Poker />)}
+        render={(g) =>
+          g === 'roulette' ? (
+            <Roulette />
+          ) : g === 'honeypot' ? (
+            <Honeypot />
+          ) : g === 'crash' ? (
+            <Crash />
+          ) : g === 'mines' ? (
+            <Mines />
+          ) : g === 'plinko' ? (
+            <Plinko />
+          ) : (
+            <Poker />
+          )
+        }
       />
       <TopBar />
       <Dock />
