@@ -63,7 +63,8 @@ TASKS_DAILY_CAP = "10"
 ADS_DAILY_CAP = "30"
 # Seconds between two rewarded ads of one user.
 ADS_COOLDOWN_SEC = "20"
-WELCOME_TICKETS = "50"
+# A new player gets one opening of the free case instead (shared/src/freecase.ts).
+WELCOME_TICKETS = "0"
 # AdsGram block ids; fill in once the platform for WEB_URL is approved.
 ADSGRAM_REWARD_BLOCK = "62828"
 ADSGRAM_TASK_BLOCK = "task-63383"

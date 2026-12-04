@@ -5,14 +5,14 @@
 //  - one shared IntersectionObserver; an animation exists only while its
 //    card is on screen and is destroyed when it leaves (the parsed JSON stays
 //    cached as text, so coming back is instant);
-//  - at most MAX_PLAYING animations run at once, and none while the app is
-//    hidden, on Telegram's LOW performance class or with reduced motion.
+//  - at most MAX_PLAYING animations run at once (the rest wait their turn
+//    as posters), and none while the app is hidden, on Telegram's LOW performance class or with reduced motion.
 
 import { useEffect, useRef, useState } from 'react';
 import type { AnimationItem } from 'lottie-web';
 import { GiftIcon, I } from './icons';
 
-const MAX_PLAYING = 8;
+const MAX_PLAYING = 12;
 
 type LottiePlayer = typeof import('lottie-web/build/player/lottie_light_canvas').default;
 
@@ -63,6 +63,8 @@ function observe(el: Element, h: Handler) {
 }
 
 let playing = 0;
+/** Visible gifts that found no free slot: the next one starts when a slot frees up. */
+const waiting = new Set<() => void>();
 
 export function lottieUrl(slug: string, num = 1): string {
   return `https://nft.fragment.com/gift/${encodeURIComponent(slug)}-${num}.lottie.json`;
@@ -79,6 +81,15 @@ function stripBackdrop(data: { layers?: { nm?: string }[] }) {
     if (kept.length) data.layers = kept;
   }
   return data;
+}
+
+/**
+ * Which collectible of a collection to animate where any will do (cases): the
+ * numbers the slots picked for their colourful models, otherwise the first.
+ */
+const GIFT_NUM: Record<string, number> = { lolpop: 2, jellybunny: 7, lovepotion: 4, diamondring: 9, durovscap: 2, plushpepe: 6, santahat: 12, icecream: 12 };
+export function giftNum(slug: string | null | undefined): number {
+  return (slug && GIFT_NUM[slug]) || 1;
 }
 
 const frames = new Map<string, Promise<string | null>>();
@@ -125,6 +136,32 @@ export function giftFrame(slug: string, num = 1, size = 160): Promise<string | n
   return p;
 }
 
+const stillNow = new Map<string, string>();
+
+/**
+ * The gift's still (first frame of its animation) once it is ready, null until
+ * then: callers show the thumbnail meanwhile. Cached for the session.
+ */
+export function useGiftStill(slug: string | null | undefined, num = 1): string | null {
+  const key = slug ? `${slug}-${num}` : '';
+  const [url, setUrl] = useState<string | null>(() => stillNow.get(key) ?? null);
+  useEffect(() => {
+    if (!slug) return;
+    const have = stillNow.get(key);
+    if (have) return setUrl(have);
+    let on = true;
+    setUrl(null);
+    giftFrame(slug, num).then((u) => {
+      if (u) stillNow.set(key, u);
+      if (on && u) setUrl(u);
+    });
+    return () => {
+      on = false;
+    };
+  }, [slug, num, key]);
+  return url;
+}
+
 /** Fetch the player and a gift's animation ahead of time (slots warm up their symbols). */
 export function preloadGift(slug: string, num = 1): void {
   if (!ALLOWED) return;
@@ -139,6 +176,7 @@ export function GiftAnimation({
   play = true,
   bare = false,
   num = 1,
+  stageClassName = '',
 }: {
   slug: string;
   /** Which collectible's animation (models differ between numbers). */
@@ -150,6 +188,8 @@ export function GiftAnimation({
   play?: boolean;
   /** Only the gift itself: drop the collectible's backdrop, pattern and icon layers. */
   bare?: boolean;
+  /** For the animation only, not the poster: e.g. a scale, when the poster is a thumbnail that fills its frame. */
+  stageClassName?: string;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
@@ -170,15 +210,25 @@ export function GiftAnimation({
         anim.destroy();
         anim = null;
       }
+      waiting.delete(start);
       if (counted) {
         playing--;
         counted = false;
+        const next = waiting.values().next().value;
+        if (next) {
+          waiting.delete(next);
+          next();
+        }
       }
       setLive(false);
     };
 
     const start = async () => {
-      if (anim || counted || playing >= MAX_PLAYING || document.hidden) return;
+      if (anim || counted || document.hidden) return;
+      if (playing >= MAX_PLAYING) {
+        waiting.add(start);
+        return;
+      }
       counted = true;
       playing++;
       const gen = ++generation;
@@ -241,7 +291,7 @@ export function GiftAnimation({
       <div
         ref={stage}
         aria-hidden="true"
-        className={`absolute inset-0 transition-opacity duration-300 ${live ? 'opacity-100' : 'opacity-0'}`}
+        className={`absolute inset-0 transition-opacity duration-300 ${stageClassName} ${live ? 'opacity-100' : 'opacity-0'}`}
       />
     </div>
   );

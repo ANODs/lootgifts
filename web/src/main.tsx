@@ -1,6 +1,7 @@
 import { StrictMode, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import './styles.css';
+import { FREE_CASE_ID } from '@lootgifts/shared/freecase';
 import { api, devInitData } from './api';
 import { Earn } from './screens/Earn';
 import { Games } from './screens/Games';
@@ -53,6 +54,8 @@ async function boot() {
     if (!r) return setState({ status: 'guest' });
     setState({ status: 'ready', user: r.user, balance: r.balance });
     if (r.isNew && r.balance > 0) setState({ lastCredit: { amount: r.balance, at: Date.now() } });
+    // An invite link, and anyone's first visit, lands on the free case: a new player has an opening in hand.
+    if (r.isNew || start?.startsWith('ref_')) setState({ tab: 'cases', openCase: { id: FREE_CASE_ID, name: 'Бесплатный кейс' } });
     const me = await api.me();
     setState({ balance: me.balance, adsToday: me.ads.viewsToday, tasksToday: me.tasksToday ?? 0 });
     // Without this the bot cannot tell the player their gift has arrived.

@@ -23,6 +23,7 @@ import type { RouletteBet } from '@lootgifts/shared/roulette';
 import type { CaseItemDef } from '@lootgifts/shared/cases';
 import type { GramTopup, TopupOptions, TopupStatus } from '@lootgifts/shared/topup';
 import type { DailyStatus, RewardsResponse } from '@lootgifts/shared/rewards';
+import type { FreeCaseResponse, FreeOpenResponse } from '@lootgifts/shared/freecase';
 import { tg } from './tg';
 
 const BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') ?? '';
@@ -163,6 +164,8 @@ export const api = {
     request<CaseOpenResponse>(`/api/cases/${encodeURIComponent(id)}/open`, { method: 'POST', body: JSON.stringify({ key }) }),
   openCases: (id: string, key: string, count: number) =>
     request<CaseOpenManyResponse>(`/api/cases/${encodeURIComponent(id)}/open`, { method: 'POST', body: JSON.stringify({ key, count }) }),
+  free: () => request<FreeCaseResponse>('/api/free'),
+  openFree: (key: string) => request<FreeOpenResponse>('/api/free/open', { method: 'POST', body: JSON.stringify({ key }) }),
   hideCase: (id: string) => request<{ ok: boolean }>(`/api/cases/${encodeURIComponent(id)}/hide`, { method: 'POST' }),
   topupOptions: () => request<TopupOptions>('/api/topup/options'),
   starsInvoice: (packId: string) =>

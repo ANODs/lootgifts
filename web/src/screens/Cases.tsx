@@ -2,14 +2,17 @@
 // gifts spilling over the corner, a live strip of what people just dropped,
 // and a way to build your own.
 
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import type { CaseCard, CaseDrop, CaseItemView, CasesResponse } from '@lootgifts/shared/api';
 import { fmtChance } from '@lootgifts/shared/cases';
+import { FREE_CASE_ID, type FreeCaseResponse } from '@lootgifts/shared/freecase';
 import { formatTickets } from '@lootgifts/shared/pricing';
 import { api } from '../api';
 import { caseTitleClass, rarity, themeOf, topPrize } from '../caseStyle';
 import { setState, useStore } from '../store';
-import { CaretRightIcon, I, PlusIcon, TrendUpIcon, UserIcon } from '../icons';
+import { GiftAnimation, giftNum } from '../GiftAnimation';
+import { clock, useCountdown } from './Rewards';
+import { CaretRightIcon, ClockCountdownIcon, CubeIcon, I, MonitorPlayIcon, PlusIcon, TrendUpIcon, UserIcon } from '../icons';
 import { InfoButton, Screen, TicketIcon } from '../ui';
 
 /** A prize picture: the gift, or a ticket for ticket prizes. */
@@ -41,7 +44,22 @@ function Corners({ color }: { color: string }) {
   );
 }
 
-/** Gifts spilling over the banner's right edge: the best one big, two more behind it. */
+/**
+ * A gift on a banner: its thumbnail, and its animation over it while the
+ * banner is on screen. The animation draws the gift in the middle of its
+ * frame, so it is scaled up to the thumbnail's size.
+ */
+function SpillGift({ g, className, style }: { g: CaseItemView; className: string; style: CSSProperties }) {
+  return g.slug ? (
+    <div className={`absolute ${className}`} style={style}>
+      <GiftAnimation slug={g.slug} num={giftNum(g.slug)} bare poster={g.image!} className="size-full" stageClassName="scale-150" />
+    </div>
+  ) : (
+    <img src={g.image!} alt="" loading="lazy" className={`absolute object-contain ${className}`} style={style} />
+  );
+}
+
+/** Gifts spilling over the banner's right edge: the best one big, two more behind it. They move while on screen. */
 export function GiftSpill({ c, height }: { c: CaseCard; height: number }) {
   const gifts = giftsOf(c);
   const theme = themeOf(c);
@@ -53,12 +71,10 @@ export function GiftSpill({ c, height }: { c: CaseCard; height: number }) {
         style={{ width: height * 1.5, height: height * 1.5, background: `radial-gradient(circle, ${theme.accent}66, transparent 65%)` }}
       />
       {rest.slice(0, 2).map((g, i) => (
-        <img
+        <SpillGift
           key={g.collectionId}
-          src={g.image!}
-          alt=""
-          loading="lazy"
-          className="absolute object-contain opacity-80 drop-shadow-[0_8px_14px_#000a]"
+          g={g}
+          className="opacity-80 drop-shadow-[0_8px_14px_#000a]"
           style={{
             height: height * 0.46,
             width: height * 0.46,
@@ -70,11 +86,9 @@ export function GiftSpill({ c, height }: { c: CaseCard; height: number }) {
         />
       ))}
       {main ? (
-        <img
-          src={main.image!}
-          alt=""
-          loading="lazy"
-          className="float absolute object-contain drop-shadow-[0_14px_22px_#000c]"
+        <SpillGift
+          g={main}
+          className="float drop-shadow-[0_14px_22px_#000c]"
           style={{ height: height * 1.02, width: height * 1.02, right: -height * 0.16, top: -height * 0.14, transform: 'rotate(8deg)' }}
         />
       ) : (
@@ -145,6 +159,62 @@ function CaseBanner({ c, compact = false }: { c: CaseCard; compact?: boolean }) 
   );
 }
 
+/** The free case, first on the tab: what it takes to open it right now. */
+function FreeBanner({ f, reload }: { f: FreeCaseResponse; reload: () => void }) {
+  const { card: c, status: st } = f;
+  const theme = themeOf(c);
+  const left = useCountdown(st.resetsIn, reload);
+  const adsLeft = Math.max(0, st.adsNeed - st.adsToday);
+  const gift = c.items.find((i) => i.kind === 'gift');
+  const h = 148;
+  return (
+    <button
+      type="button"
+      onClick={() => setState({ openCase: { id: FREE_CASE_ID, name: 'Бесплатный кейс' } })}
+      className="press shine relative w-full overflow-hidden rounded-[22px] border text-left"
+      style={{
+        height: h,
+        background: `radial-gradient(130% 150% at 100% 0%, ${theme.from} 0%, ${theme.to} 62%), #160f22`,
+        borderColor: `${theme.accent}66`,
+        boxShadow: `0 14px 32px -16px ${theme.accent}, inset 0 1px 0 #ffffff14`,
+      }}
+    >
+      <GiftSpill c={c} height={h} />
+      <Corners color={`${theme.accent}80`} />
+      <div className="relative z-[1] flex h-full w-[60%] flex-col justify-between p-4">
+        <div className="min-w-0">
+          <div className="t-micro" style={{ color: theme.accent }}>
+            Каждый день
+          </div>
+          <div className="font-display mt-1 text-[18px] font-bold leading-[23px] [text-shadow:0_2px_12px_#0009]">Бесплатный кейс</div>
+          <div className="t-micro mt-1 text-fg/65">{gift ? `Билеты и шанс на подарок` : 'Билеты в каждом'}</div>
+        </div>
+        <div className="flex items-center gap-2">
+          {st.canOpen ? (
+            <span className="glow num inline-flex items-center gap-1.5 rounded-full bg-ticket px-3 py-1.5 text-[13px] font-extrabold text-ticket-ink">
+              Открыть
+              {st.keys > 0 && (
+                <span className="inline-flex items-center gap-0.5">
+                  <I icon={CubeIcon} size={14} weight="fill" />
+                  {st.keys + (!st.dailyUsed && adsLeft === 0 ? 1 : 0)}
+                </span>
+              )}
+            </span>
+          ) : st.dailyUsed ? (
+            <span className="num t-micro inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-black/40 px-3 py-1.5 text-fg/80">
+              <I icon={ClockCountdownIcon} size={14} /> {clock(left)}
+            </span>
+          ) : (
+            <span className="num t-micro inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-black/40 px-3 py-1.5 text-ticket">
+              <I icon={MonitorPlayIcon} size={14} weight="fill" /> {st.adsToday}/{st.adsNeed} роликов
+            </span>
+          )}
+        </div>
+      </div>
+    </button>
+  );
+}
+
 function ago(ts: number) {
   const s = Math.max(0, Math.floor(Date.now() / 1000) - ts);
   return s < 60 ? 'сейчас' : s < 3600 ? `${Math.floor(s / 60)} мин` : `${Math.floor(s / 3600)} ч`;
@@ -208,10 +278,15 @@ export function Cases() {
   const tab = useStore((s) => s.tab);
   const page = useStore((s) => s.openCase !== null || s.builder);
   const [data, setData] = useState<CasesResponse | null>(null);
+  const [free, setFree] = useState<FreeCaseResponse | null>(null);
   const load = useCallback(() => {
     api
       .cases()
       .then(setData)
+      .catch(() => {});
+    api
+      .free()
+      .then(setFree)
       .catch(() => {});
   }, []);
 
@@ -237,6 +312,7 @@ export function Cases() {
       )}
       {data && (
         <>
+          {free && <FreeBanner f={free} reload={load} />}
           <Section
             title="Кейсы Loot Gifts"
             cases={data.ours}

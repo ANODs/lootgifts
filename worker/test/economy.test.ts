@@ -19,7 +19,21 @@ import { CRASH_EDGE_BPS, MINES_EDGE_BPS, PLINKO_TABLES, minesMultiplier } from '
 import { SLOT_REELS, slotMultiplier } from '@lootgifts/shared/slots';
 import { PAYTABLE } from '@lootgifts/shared/poker';
 import { priceInTickets, toMicros } from '@lootgifts/shared/pricing';
-import { DAILY_REWARDS, REF_ACTIVATE_ADS, REF_FRIEND_BONUS, REF_INVITER_BONUS, REF_TIERS, refShareMilli } from '@lootgifts/shared/rewards';
+import { DAILY_REWARDS, REF_ACTIVATE_ADS, REF_TIERS, refShareMilli } from '@lootgifts/shared/rewards';
+import {
+  FREE_CASE_EV_MAX,
+  FREE_DAILY_ADS,
+  FREE_GIFT_BUDGET,
+  FREE_GIFT_MAX_PPM,
+  FREE_REF_FRIEND_OPENS,
+  FREE_REF_INVITER_OPENS,
+  FREE_TICKET_PRIZES,
+  FREE_WELCOME_OPENS,
+  freeCaseEv,
+  freeGiftChance,
+  freeTicketChances,
+} from '@lootgifts/shared/freecase';
+import { PPM } from '@lootgifts/shared/cases';
 import { STAR_PACKS, packTickets } from '@lootgifts/shared/topup';
 
 const toml = readFileSync(new URL('../wrangler.toml', import.meta.url), 'utf8');
@@ -71,10 +85,35 @@ describe('ads, tasks and free tickets', () => {
     const week = DAILY_REWARDS.reduce((a, b) => a + b, 0);
     expect(margin(7 * (perAd + share(perAd)) + week, 7 * adIncome, k)).toBeGreaterThanOrEqual(MIN_MARGIN);
   });
-  it('activating a friend pays for both bonuses', () => {
+  it('activating a friend pays for the free-case openings both get', () => {
     const n = REF_ACTIVATE_ADS;
-    const out = n * (perAd + share(perAd)) + REF_INVITER_BONUS + REF_FRIEND_BONUS;
+    const out = n * (perAd + share(perAd)) + (FREE_REF_INVITER_OPENS + FREE_REF_FRIEND_OPENS) * FREE_CASE_EV_MAX;
     expect(margin(out, n * adIncome, k)).toBeGreaterThanOrEqual(MIN_MARGIN);
+  });
+  it('the free case never averages more than its cap, whatever the gift costs', () => {
+    expect(FREE_TICKET_PRIZES.reduce((a, p) => a + p.chance, 0)).toBe(PPM);
+    for (const gift of [0, 1, 500, 5_999, 6_000, 20_000, 61_175, 250_000, 5_000_000, 80_000_000]) {
+      const g = freeGiftChance(gift);
+      expect(g).toBeGreaterThanOrEqual(0);
+      expect(g).toBeLessThanOrEqual(FREE_GIFT_MAX_PPM);
+      expect(g * gift).toBeLessThanOrEqual(FREE_GIFT_BUDGET * PPM);
+      const chances = freeTicketChances(g);
+      expect(chances.every((c) => c > 0)).toBe(true);
+      expect(chances.reduce((a, c) => a + c, 0) + g).toBe(PPM);
+      expect(freeCaseEv(gift)).toBeLessThanOrEqual(FREE_CASE_EV_MAX);
+    }
+    // Every prize is tickets or a gift: the least an opening gives is the smallest ticket prize.
+    expect(Math.min(...FREE_TICKET_PRIZES.map((p) => p.amount))).toBeGreaterThan(0);
+  });
+  it('the daily free case is paid for by the ads that unlock it, streak included', () => {
+    const n = FREE_DAILY_ADS;
+    const week = DAILY_REWARDS.reduce((a, b) => a + b, 0);
+    // A week of exactly the ads that unlock the case, taking the streak every day
+    // (the streak alone, on one ad a day, is the test above).
+    expect(margin(7 * (n * (perAd + share(perAd)) + FREE_CASE_EV_MAX) + week, 7 * n * adIncome, k)).toBeGreaterThanOrEqual(MIN_MARGIN);
+  });
+  it('the welcome opening costs no more than the welcome tickets it replaced', () => {
+    expect(v('WELCOME_TICKETS') + FREE_WELCOME_OPENS * FREE_CASE_EV_MAX).toBeLessThanOrEqual(50);
   });
   it('a task keeps the margin if AdsGram pays at least the assumed amount', () => {
     const t = v('TICKETS_PER_TASK');

@@ -14,6 +14,7 @@ import type {
   CaseCard,
   CaseDrop,
   CaseItemView,
+  MarketItem,
   CaseOpenManyResponse, CaseOpenResponse,
   CasesResponse,
   MinesView,
@@ -55,13 +56,25 @@ import {
   dailyReward,
   parseRef,
   REF_ACTIVATE_ADS,
-  REF_FRIEND_BONUS,
-  REF_INVITER_BONUS,
   refShareMilli,
   refTier,
   type DailyStatus,
   type RefStatus,
 } from '@lootgifts/shared/rewards';
+import {
+  FREE_CASE_ID,
+  FREE_CASE_NAME,
+  FREE_DAILY_ADS,
+  FREE_REF_FRIEND_OPENS,
+  FREE_REF_INVITER_OPENS,
+  FREE_TICKET_PRIZES,
+  FREE_WELCOME_OPENS,
+  freeGiftChance,
+  freeTicketChances,
+  type FreeCaseResponse,
+  type FreeCaseStatus,
+  type FreeOpenResponse,
+} from '@lootgifts/shared/freecase';
 import { maxGramMicros, microsToDecimal, SNAPSHOT_KEY, toItem, type Snapshot } from './catalog';
 import type { Env } from './env';
 import type { TelegramUser } from './crypto';
@@ -175,6 +188,25 @@ CREATE TABLE IF NOT EXISTS ref_wallet (
   pending_milli INTEGER NOT NULL DEFAULT 0,
   paid          INTEGER NOT NULL DEFAULT 0,
   claims        INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS free_case (
+  user_id  INTEGER PRIMARY KEY,
+  keys     INTEGER NOT NULL DEFAULT 0,  -- openings in hand (welcome, friends)
+  last_day TEXT,                        -- UTC day the daily opening was last used
+  opened   INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS free_opens (
+  user_id     INTEGER NOT NULL,
+  key         TEXT    NOT NULL,
+  idx         INTEGER NOT NULL,
+  item        TEXT    NOT NULL,         -- the prize as it was shown (JSON)
+  roll        INTEGER NOT NULL,
+  order_id    TEXT,
+  nonce       INTEGER NOT NULL,
+  client_seed TEXT    NOT NULL,
+  seed_hash   TEXT    NOT NULL,
+  ts          INTEGER NOT NULL,
+  PRIMARY KEY (user_id, key)
 );
 `;
 
@@ -444,6 +476,7 @@ export class Bank extends DurableObject<Env> {
         this.sql.exec('INSERT OR IGNORE INTO referrals (user_id, inviter_id, joined_at) VALUES (?, ?, ?)', tg.id, inviter, nowSec);
       }
       this.sql.exec('DELETE FROM kv WHERE k = ?', `pref:${tg.id}`);
+      this.grantFree(tg.id, FREE_WELCOME_OPENS);
       if (welcomeTickets <= 0) return 0;
       return this.applyInTx(tg.id, welcomeTickets, 'welcome', String(tg.id), 'Приветственный бонус', nowSec)
         .balance;
@@ -627,7 +660,7 @@ export class Bank extends DurableObject<Env> {
 
   /**
    * A friend earned `tickets` from an ad or a task: count the ad, activate
-   * them at the fifth (bonuses to both), and accrue the inviter's share.
+   * them at REF_ACTIVATE_ADS (free-case openings to both), and accrue the inviter's share.
    * Runs inside the caller's transaction.
    */
   private refEarn(userId: number, tickets: number, isAd: boolean, nowSec: number) {
@@ -640,10 +673,9 @@ export class Bank extends DurableObject<Env> {
     let activatedAt = r.activated_at === null ? null : Number(r.activated_at);
     if (activatedAt === null && ads >= REF_ACTIVATE_ADS) {
       activatedAt = nowSec;
-      const name = String(this.userRow(userId)?.first_name ?? 'Друг');
-      this.applyInTx(inviter, REF_INVITER_BONUS, 'referral', `act:${userId}`, `${name} стал активным другом`, nowSec);
-      this.applyInTx(userId, REF_FRIEND_BONUS, 'referral', `joined:${userId}`, 'Бонус за приглашение', nowSec);
-      earned += REF_INVITER_BONUS * 1000;
+      // Both get openings of the free case instead of tickets.
+      this.grantFree(inviter, FREE_REF_INVITER_OPENS);
+      this.grantFree(userId, FREE_REF_FRIEND_OPENS);
     }
     const active = Number(
       this.sql.exec('SELECT COUNT(*) AS n FROM referrals WHERE inviter_id = ? AND activated_at IS NOT NULL', inviter).one().n,
@@ -1370,6 +1402,156 @@ export class Bank extends DurableObject<Env> {
       if (out.orderId) this.kick();
       const order = out.orderId ? this.toOrder(this.sql.exec('SELECT * FROM orders WHERE id = ?', out.orderId).one()) : null;
       return { ok: true, value: { index, roll, item, price: card.price, balance: out.balance, order, proof: round.proof } };
+    } catch (e) {
+      return this.placeError(e);
+    }
+  }
+
+  // --- The free case (shared/src/freecase.ts) -------------------------------
+
+  /** Adds openings in hand. Runs inside the caller's transaction. */
+  private grantFree(userId: number, n: number): void {
+    if (n <= 0) return;
+    this.sql.exec(
+      'INSERT INTO free_case (user_id, keys) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET keys = keys + excluded.keys',
+      userId,
+      n,
+    );
+  }
+
+  freeStatus(userId: number, nowSec = Math.floor(Date.now() / 1000)): FreeCaseStatus {
+    const r = this.sql.exec('SELECT * FROM free_case WHERE user_id = ?', userId).toArray()[0];
+    const keys = Number(r?.keys ?? 0);
+    const dailyUsed = r?.last_day === utcDay(nowSec);
+    const adsToday = this.adRow(userId, nowSec).views;
+    return {
+      keys,
+      dailyUsed,
+      adsToday,
+      adsNeed: FREE_DAILY_ADS,
+      resetsIn: 86_400 - (nowSec % 86_400),
+      canOpen: keys > 0 || (!dailyUsed && adsToday >= FREE_DAILY_ADS),
+    };
+  }
+
+  /**
+   * The free case as it stands now: the ticket prizes, and the cheapest gift
+   * the fund can buy at a chance that keeps its average worth fixed.
+   */
+  private freeCard(nowSec: number): CaseCard {
+    const s = this.snapshot();
+    let gift: MarketItem | null = null;
+    if (s) {
+      const byPrice = s.items.map((i) => toItem(s, i, this.env)).sort((a, b) => a.priceTickets - b.priceTickets);
+      for (const it of byPrice.slice(0, 8)) {
+        try {
+          this.quote(it.id, nowSec);
+          gift = it;
+          break;
+        } catch {
+          // the fund cannot pay for this one right now: try the next cheapest
+        }
+      }
+    }
+    const giftPpm = gift ? freeGiftChance(gift.priceTickets) : 0;
+    const chances = freeTicketChances(giftPpm);
+    const items: CaseItemView[] = FREE_TICKET_PRIZES.map((p, i) => ({
+      kind: 'tickets',
+      chance: chances[i],
+      value: p.amount,
+      name: `${p.amount.toLocaleString('ru-RU')} билетов`,
+      image: null,
+      slug: null,
+      collectionId: null,
+      amount: p.amount,
+    }));
+    if (gift && giftPpm > 0) {
+      items.push({ kind: 'gift', chance: giftPpm, value: gift.priceTickets, name: gift.name, image: gift.image, slug: gift.slug, collectionId: gift.id, amount: null });
+    }
+    const opens = Number(this.sql.exec('SELECT COALESCE(SUM(opened), 0) AS n FROM free_case').one().n);
+    return { id: FREE_CASE_ID, name: FREE_CASE_NAME, author: null, price: 0, rtp: 0, opens, inStock: true, items };
+  }
+
+  freeCase(userId: number, nowSec = Math.floor(Date.now() / 1000)): FreeCaseResponse {
+    return { card: this.freeCard(nowSec), status: this.freeStatus(userId, nowSec) };
+  }
+
+  /** Opens the free case with today's opening if it is unlocked and unused, otherwise with one in hand. */
+  async openFree(userId: number, key: string, nowSec = Math.floor(Date.now() / 1000)): Promise<Placed<FreeOpenResponse>> {
+    const prev = this.sql.exec('SELECT * FROM free_opens WHERE user_id = ? AND key = ?', userId, key).toArray()[0];
+    if (prev) {
+      const order = prev.order_id ? this.sql.exec('SELECT * FROM orders WHERE id = ?', prev.order_id).toArray()[0] : undefined;
+      return {
+        ok: true,
+        value: {
+          index: Number(prev.idx),
+          roll: Number(prev.roll),
+          item: JSON.parse(String(prev.item)) as CaseItemView,
+          price: 0,
+          balance: this.me(userId)?.balance ?? 0,
+          order: order ? this.toOrder(order) : null,
+          proof: { nonce: Number(prev.nonce), clientSeed: String(prev.client_seed), serverSeedHash: String(prev.seed_hash) },
+          status: this.freeStatus(userId, nowSec),
+        },
+      };
+    }
+    if (!this.userRow(userId)) return { ok: false, code: 'no_user', message: 'Войдите заново.' };
+    const st = this.freeStatus(userId, nowSec);
+    const daily = !st.dailyUsed && st.adsToday >= FREE_DAILY_ADS;
+    if (!daily && st.keys < 1) {
+      return st.dailyUsed
+        ? { ok: false, code: 'claimed', message: 'Сегодняшний кейс уже открыт. Возвращайтесь завтра.' }
+        : { ok: false, code: 'locked', message: `Посмотрите ${FREE_DAILY_ADS} ролика сегодня — и кейс ваш.` };
+    }
+    const card = this.freeCard(nowSec);
+    await this.ensureFair(userId);
+    const round = this.takeRound(userId);
+    const roll = await (await roundRandom(round.serverSeed, round.proof.clientSeed, round.proof.nonce)).int(PPM);
+    const index = pickItem(card.items, roll);
+    const item = card.items[index];
+    try {
+      const out = this.ctx.storage.transactionSync(() => {
+        if (daily) {
+          this.sql.exec(
+            'INSERT INTO free_case (user_id, last_day, opened) VALUES (?, ?, 1) ON CONFLICT(user_id) DO UPDATE SET last_day = excluded.last_day, opened = opened + 1',
+            userId,
+            utcDay(nowSec),
+          );
+        } else {
+          this.sql.exec('UPDATE free_case SET keys = keys - 1, opened = opened + 1 WHERE user_id = ? AND keys > 0', userId);
+        }
+        const ref = `free:${userId}:${key}`;
+        let balance = Number(this.userRow(userId)!.balance);
+        let orderId: string | null = null;
+        if (item.kind === 'tickets') {
+          balance = this.applyInTx(userId, item.value, 'game_win', ref, `Бесплатный кейс: ${item.name}`, nowSec).balance;
+        } else {
+          // The order is worth the prize: if the gift cannot be bought, its value comes back as tickets.
+          orderId = this.insertOrder(userId, 'case', key, this.quote(item.collectionId!, nowSec), item.value, nowSec);
+        }
+        this.sql.exec(
+          `INSERT INTO free_opens (user_id, key, idx, item, roll, order_id, nonce, client_seed, seed_hash, ts)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          userId,
+          key,
+          index,
+          JSON.stringify(item),
+          roll,
+          orderId,
+          round.proof.nonce,
+          round.proof.clientSeed,
+          round.proof.serverSeedHash,
+          nowSec,
+        );
+        this.recordRound(userId, 'case', round.proof, 0, item.value, { caseId: FREE_CASE_ID, index, roll, chances: card.items.map((i) => i.chance) }, nowSec);
+        return { balance, orderId };
+      });
+      if (out.orderId) this.kick();
+      const order = out.orderId ? this.toOrder(this.sql.exec('SELECT * FROM orders WHERE id = ?', out.orderId).one()) : null;
+      return {
+        ok: true,
+        value: { index, roll, item, price: 0, balance: out.balance, order, proof: round.proof, status: this.freeStatus(userId, nowSec) },
+      };
     } catch (e) {
       return this.placeError(e);
     }

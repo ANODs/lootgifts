@@ -11,10 +11,10 @@
 // invited by someone at the top 25% tier — costs (10 + 2.5 + 17) × 0.913 =
 // 26.9 of the 30 that ad brought: 10.2% kept. Every further ad keeps 62%.
 //
-// FRIENDS. Nothing is paid for a sign-up, so fake accounts earn nothing.
+// FRIENDS. A sign-up pays the inviter nothing, so fake accounts earn them nothing.
 //  - A friend becomes "active" after REF_ACTIVATE_ADS = 10 rewarded ads. Then
-//    the inviter gets 100 and the friend 50 tickets. Those 10 views bring 300;
-//    they cost (100 ad tickets + 25 share + 150 bonus) × 0.913 = 251: 16% kept.
+//    both get openings of the free case instead of tickets: the inviter three,
+//    the friend two (shared/src/freecase.ts has the numbers and the margin).
 //  - From the friend's first ad the inviter gets a share of what the friend
 //    earns from ads and tasks — never from top-ups or wins, where the margin
 //    is thin or nil. Every share comes out of a view AdsGram has paid for, so
@@ -36,8 +36,6 @@ export function dailyReward(day: number): number {
 }
 
 export const REF_ACTIVATE_ADS = 10;
-export const REF_INVITER_BONUS = 100;
-export const REF_FRIEND_BONUS = 50;
 
 export interface RefTier {
   /** Active friends needed. */
@@ -91,7 +89,7 @@ export interface RefFriend {
   name: string;
   ads: number;
   active: boolean;
-  /** Tickets this friend has earned their inviter, bonus included. */
+  /** Tickets this friend has earned their inviter (their share). */
   earned: number;
 }
 
@@ -103,7 +101,7 @@ export interface RefStatus {
   next: RefTier | null;
   /** Whole tickets waiting to be collected. */
   pending: number;
-  /** Tickets collected so far, bonuses included. */
+  /** Tickets earned from friends' shares so far. */
   earned: number;
   friends: RefFriend[];
 }
@@ -111,4 +109,5 @@ export interface RefStatus {
 export interface RewardsResponse {
   daily: DailyStatus;
   ref: RefStatus;
+  free: import('./freecase').FreeCaseStatus;
 }

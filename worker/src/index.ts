@@ -422,8 +422,17 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
     // Through the bot's /start: works without a registered Main Mini App, and the
     // bot remembers the inviter before the friend first opens the app.
     const link = `https://t.me/${env.BOT_USERNAME}?start=ref_${uid}`;
-    const [daily, ref] = await Promise.all([bank(env).dailyStatus(uid), bank(env).refStatus(uid, link)]);
-    return json({ daily, ref });
+    const [daily, ref, free] = await Promise.all([bank(env).dailyStatus(uid), bank(env).refStatus(uid, link), bank(env).freeStatus(uid)]);
+    return json({ daily, ref, free });
+  }
+  if (path === '/api/free' && method === 'GET') {
+    return json(await bank(env).freeCase(uid));
+  }
+  if (path === '/api/free/open' && method === 'POST') {
+    const body = await req.json<{ key?: string }>().catch(() => ({}) as { key?: string });
+    if (typeof body.key !== 'string' || !/^[A-Za-z0-9_-]{8,60}$/.test(body.key)) return fail('bad_key', 400);
+    const r = await bank(env).openFree(uid, body.key);
+    return r.ok ? json(r.value) : fail(r.code, 409, r.message);
   }
   if (path === '/api/daily/claim' && method === 'POST') {
     const r = await bank(env).dailyClaim(uid);

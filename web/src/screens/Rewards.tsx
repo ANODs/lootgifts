@@ -6,16 +6,15 @@ import { formatTickets } from '@lootgifts/shared/pricing';
 import {
   DAILY_REWARDS,
   REF_ACTIVATE_ADS,
-  REF_FRIEND_BONUS,
-  REF_INVITER_BONUS,
   REF_TIERS,
   type DailyStatus,
   type RefStatus,
   type RewardsResponse,
 } from '@lootgifts/shared/rewards';
+import { FREE_CASE_ID, FREE_REF_FRIEND_OPENS, FREE_REF_INVITER_OPENS, type FreeCaseStatus } from '@lootgifts/shared/freecase';
 import { api, ApiError } from '../api';
 import { credit } from '../Topup';
-import { useStore } from '../store';
+import { setState, useStore } from '../store';
 import { haptic, tg } from '../tg';
 import {
   CalendarCheckIcon,
@@ -26,6 +25,7 @@ import {
   ClockCountdownIcon,
   CopyIcon,
   CrownIcon,
+  CubeIcon,
   HandCoinsIcon,
   I,
   IconBadge,
@@ -38,7 +38,7 @@ import { Block, BlockHeader, InfoButton, Stat, TicketIcon } from '../ui';
 const WEEK = DAILY_REWARDS.reduce((a, b) => a + b, 0);
 const pct = (bps: number) => `${bps / 100}%`;
 
-function clock(sec: number) {
+export function clock(sec: number) {
   const s = Math.max(0, Math.floor(sec));
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
@@ -46,7 +46,7 @@ function clock(sec: number) {
 }
 
 /** Seconds left of a server countdown, ticking locally. */
-function useCountdown(sec: number | undefined, onZero: () => void) {
+export function useCountdown(sec: number | undefined, onZero: () => void) {
   const [left, setLeft] = useState(sec ?? 0);
   useEffect(() => {
     if (sec === undefined) return;
@@ -219,6 +219,44 @@ function plural(n: number, one: string, few: string, many: string) {
   return many;
 }
 
+// --- Free case ----------------------------------------------------------------
+
+/** The free case from the Earn tab: how far today's opening is, and the way to it. */
+function FreeCaseRow({ st }: { st: FreeCaseStatus }) {
+  const adsLeft = Math.max(0, st.adsNeed - st.adsToday);
+  const opens = st.keys + (!st.dailyUsed && adsLeft === 0 ? 1 : 0);
+  return (
+    <button
+      type="button"
+      onClick={() => setState({ tab: 'cases', openCase: { id: FREE_CASE_ID, name: 'Бесплатный кейс' } })}
+      className="press flex items-center gap-3 rounded-card border border-ticket/30 bg-[radial-gradient(120%_160%_at_0%_0%,#4a3307,#1c1727_65%)] p-4 text-left"
+    >
+      <IconBadge icon={CubeIcon} tone="ticket" motion={st.canOpen ? 'wiggle' : undefined} />
+      <span className="min-w-0 flex-1">
+        <span className="t-title block">Бесплатный кейс</span>
+        <span className="t-label block text-fg/65">
+          {st.canOpen ? (
+            'Билеты и шанс на подарок'
+          ) : st.dailyUsed ? (
+            'Сегодня открыт — завтра снова'
+          ) : (
+            <>
+              Ещё <span className="num">{adsLeft}</span> {plural(adsLeft, 'ролик', 'ролика', 'роликов')} сегодня
+            </>
+          )}
+        </span>
+      </span>
+      {st.canOpen ? (
+        <span className="num t-label inline-flex items-center gap-1 rounded-full bg-ticket px-3 py-1.5 font-bold text-ticket-ink">
+          Открыть{opens > 1 ? ` ×${opens}` : ''}
+        </span>
+      ) : (
+        <I icon={CaretRightIcon} size={20} className="text-fg/50" />
+      )}
+    </button>
+  );
+}
+
 // --- Friends ------------------------------------------------------------------
 
 function TierLadder({ active, bps }: { active: number; bps: number }) {
@@ -257,7 +295,7 @@ function Friends({ st: r, onChange }: { st: RefStatus; onChange: () => void }) {
   const [note, setNote] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
 
-  const shareText = `Смотри рекламу, играй и забирай настоящие подарки Telegram. По моей ссылке — +${REF_FRIEND_BONUS} билетов в подарок.`;
+  const shareText = `Смотри рекламу, играй и забирай настоящие подарки Telegram. По моей ссылке — бесплатный кейс: билеты в каждом и шанс на подарок.`;
 
   function share() {
     const url = `https://t.me/share/url?url=${encodeURIComponent(r.link)}&text=${encodeURIComponent(shareText)}`;
@@ -313,7 +351,7 @@ function Friends({ st: r, onChange }: { st: RefStatus; onChange: () => void }) {
               <b>1.</b> Друг заходит по вашей ссылке.
             </p>
             <p>
-              <b>2.</b> Посмотрел {REF_ACTIVATE_ADS} роликов — вам +{REF_INVITER_BONUS}, ему +{REF_FRIEND_BONUS}.
+              <b>2.</b> Посмотрел {REF_ACTIVATE_ADS} роликов — вам {FREE_REF_INVITER_OPENS} бесплатных кейса, ему {FREE_REF_FRIEND_OPENS}. В кейсе билеты и шанс на подарок.
             </p>
             <p>
               <b>3.</b> Дальше вам {pct(r.bps)} от билетов, которые он получает за рекламу и задания. Его билеты не уменьшаются.
@@ -331,7 +369,9 @@ function Friends({ st: r, onChange }: { st: RefStatus; onChange: () => void }) {
         >
           <I icon={ShareFatIcon} size={20} weight="fill" />
           Пригласить
-          <span className="num rounded-full bg-black/20 px-2 py-0.5">+{REF_INVITER_BONUS}</span>
+          <span className="num inline-flex items-center gap-1 rounded-full bg-black/20 px-2 py-0.5">
+            +{FREE_REF_INVITER_OPENS} <I icon={CubeIcon} size={16} weight="fill" />
+          </span>
         </button>
         <button
           type="button"
@@ -484,6 +524,7 @@ export function Rewards() {
   return (
     <>
       <Streak daily={data.daily} onClaimed={(daily) => setData((d) => d && { ...d, daily })} reload={load} />
+      <FreeCaseRow st={data.free} />
       <Friends st={data.ref} onChange={load} />
     </>
   );

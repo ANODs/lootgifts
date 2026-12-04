@@ -1,13 +1,20 @@
 // One case: its prizes with chances, and the opening — a strip of prizes that
 // runs past the marker and stops on what the server rolled.
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CASE_OPEN_MAX,
   type CaseCard,
   type CaseItemView,
 } from "@lootgifts/shared/api";
 import { fmtChance, pickItem } from "@lootgifts/shared/cases";
+import {
+  FREE_CASE_ID,
+  FREE_REF_FRIEND_OPENS,
+  FREE_REF_INVITER_OPENS,
+  type FreeCaseStatus,
+} from "@lootgifts/shared/freecase";
+import { REF_ACTIVATE_ADS } from "@lootgifts/shared/rewards";
 import { formatTickets } from "@lootgifts/shared/pricing";
 import { api, ApiError, newKey } from "../api";
 import { play } from "../sound";
@@ -15,13 +22,17 @@ import { credit } from "../Topup";
 import { getState, setState, useStore } from "../store";
 import { caseTitleClass, rarity, themeOf } from "../caseStyle";
 import { haptic } from "../tg";
+import { GiftAnimation, giftNum, useGiftStill } from "../GiftAnimation";
+import { clock, useCountdown } from "./Rewards";
 import {
   CircleNotchIcon,
+  ClockCountdownIcon,
   CubeIcon,
   FlaskIcon,
   GiftIcon,
   I,
   MinusIcon,
+  MonitorPlayIcon,
   PlusIcon,
   UserIcon,
 } from "../icons";
@@ -32,22 +43,62 @@ const TILE_BIG = 92; // px including the gap
 const COUNT = 48;
 const WIN_AT = 40;
 const SPIN_MS = 5200;
+/** In the free case a prize from this many tickets up is shown as a big win. */
+const FREE_BIG = 75;
 
+function plural(n: number, one: string, few: string, many: string) {
+  const m10 = n % 10;
+  const m100 = n % 100;
+  if (m10 === 1 && m100 !== 11) return one;
+  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
+  return many;
+}
+
+/**
+ * A prize picture. A gift is drawn from its own animation: a still of the
+ * first frame at rest, the animation itself when `live`.
+ */
 function Prize({
   it,
   size = "md",
+  live = false,
 }: {
   it: CaseItemView;
   size?: "sm" | "md" | "lg";
+  live?: boolean;
 }) {
-  const s = size === "lg" ? "size-24" : size === "sm" ? "size-10" : "size-14";
-  return it.kind === "gift" && it.image ? (
-    <img
-      src={it.image}
-      alt=""
-      className={`${s} object-contain drop-shadow-[0_4px_8px_#0008]`}
-    />
-  ) : (
+  const gift = it.kind === "gift" && !!it.image;
+  const s =
+    size === "lg"
+      ? gift
+        ? "size-32"
+        : "size-24"
+      : size === "sm"
+        ? "size-10"
+        : "size-14";
+  const num = giftNum(it.slug);
+  const still = useGiftStill(it.kind === "gift" ? it.slug : null, num);
+  if (it.kind === "gift" && it.image) {
+    const poster = still ?? it.image;
+    // The animation draws the gift in the middle half of its frame: bring it up to the thumbnail's size.
+    const zoom = still ? "scale-150" : "";
+    return live && it.slug ? (
+      <GiftAnimation
+        slug={it.slug}
+        num={num}
+        bare
+        poster={poster}
+        className={`${s} ${zoom} drop-shadow-[0_4px_8px_#0008]`}
+      />
+    ) : (
+      <img
+        src={poster}
+        alt=""
+        className={`${s} ${zoom} object-contain drop-shadow-[0_4px_8px_#0008]`}
+      />
+    );
+  }
+  return (
     <span className={`${s} flex items-center justify-center text-ticket`}>
       <TicketIcon
         className={
@@ -205,7 +256,11 @@ function Strip({
                     : `inset 0 -3px 0 ${rarity(it).color}`,
               }}
             >
-              <Prize it={it} size={compact ? "sm" : "md"} />
+              <Prize
+                it={it}
+                size={compact ? "sm" : "md"}
+                live={won && i === WIN_AT}
+              />
             </div>
           );
         })}
@@ -287,7 +342,7 @@ function Reveal({
         className="pop relative"
         style={{ filter: `drop-shadow(0 10px 24px ${r.color}88)` }}
       >
-        <Prize it={item} size="lg" />
+        <Prize it={item} size="lg" live />
       </div>
       <div className="eyebrow relative mt-2" style={{ color: r.color }}>
         {r.label}
@@ -384,17 +439,37 @@ export function CasePage({ id }: { id: string }) {
   const [revealed, setRevealed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The free case: no price, opened with openings (today's or ones in hand).
+  const free = id === FREE_CASE_ID;
+  const [fs, setFs] = useState<FreeCaseStatus | null>(null);
+
+  const loadFree = useCallback(() => {
+    api
+      .free()
+      .then((r) => {
+        setC(r.card);
+        setFs(r.status);
+      })
+      .catch(() => setError("Кейс не загрузился."));
+  }, []);
 
   useEffect(() => {
-    api
-      .getCase(id)
-      .then(setC)
-      .catch(() => setError("Кейс не загрузился."));
-  }, [id]);
+    if (!free) {
+      api
+        .getCase(id)
+        .then(setC)
+        .catch(() => setError("Кейс не загрузился."));
+      return;
+    }
+    if (status === "ready") loadFree();
+    else if (status === "guest") setError("Откройте приложение в Telegram.");
+  }, [id, free, status, loadFree]);
+
+  const left = useCountdown(free ? fs?.resetsIn : undefined, loadFree);
 
   async function open(demo = false) {
     if (!c || busy) return;
-    if (!demo && c.price * count > getState().balance)
+    if (!demo && !free && c.price * count > getState().balance)
       return setError("Не хватает билетов.");
     setBusy(true);
     setError(null);
@@ -405,6 +480,33 @@ export function CasePage({ id }: { id: string }) {
         return { index, item: c.items[index] };
       });
       setRun({ id: Date.now(), demo: true, picks, balance: null });
+      return;
+    }
+    if (free) {
+      try {
+        const r = await api.openFree(newKey());
+        const won = r.item.kind === "tickets" ? r.item.value : 0;
+        setState({ balance: r.balance - won }); // the win shows when the strip stops
+        // The gift follows the market, so the case may have moved since it loaded: show what was rolled.
+        const items = [...c.items];
+        items[r.index] = r.item;
+        setC({ ...c, items });
+        setFs(r.status);
+        setRun({
+          id: Date.now(),
+          demo: false,
+          picks: [{ index: r.index, item: r.item }],
+          balance: r.balance,
+        });
+      } catch (e) {
+        setError(
+          e instanceof ApiError
+            ? e.message
+            : "Связь прервалась. Проверьте историю в профиле.",
+        );
+        setBusy(false);
+        loadFree();
+      }
       return;
     }
     try {
@@ -442,8 +544,10 @@ export function CasePage({ id }: { id: string }) {
     if (gift) {
       haptic.success();
       play("bigwin");
-    } else if (total >= c.price * run.picks.length) haptic.success();
-    else play("coin");
+    } else if (total >= (free ? FREE_BIG : c.price) * run.picks.length) {
+      haptic.success();
+      if (free) play("coin");
+    } else play("coin");
   }
 
   async function hide() {
@@ -463,6 +567,13 @@ export function CasePage({ id }: { id: string }) {
     .map((it, i) => ({ it, i }))
     .sort((a, b) => a.it.chance - b.it.chance);
   const mine = c.author?.id === me?.id;
+  /** Strips to show: the free case opens one at a time. */
+  const n = free ? 1 : count;
+  // The free case: today's opening needs a few ads first; openings in hand need nothing.
+  const adsLeft = fs ? Math.max(0, fs.adsNeed - fs.adsToday) : 0;
+  const dailyReady = !!fs && !fs.dailyUsed && adsLeft === 0;
+  const opensNow = fs ? fs.keys + (dailyReady ? 1 : 0) : 0;
+  const giftItem = c.items.find((it) => it.kind === "gift");
 
   return (
     <div className="flex flex-col gap-4">
@@ -489,13 +600,13 @@ export function CasePage({ id }: { id: string }) {
             <div
               className={`font-display mt-1 line-clamp-2 break-words font-bold ${caseTitleClass(c.name)}`}
             >
-              {c.name}
+              {free ? "Бесплатный кейс" : c.name}
             </div>
           </div>
           <div className="flex flex-col gap-1">
             <Tickets n={c.price} className="font-display text-[24px]" />
             <div className="num t-micro flex items-center gap-2 text-fg/60">
-              <span>RTP {(c.rtp / 100).toFixed(0)}%</span>
+              <span>{free ? "1 в день" : `RTP ${(c.rtp / 100).toFixed(0)}%`}</span>
               <span className="inline-flex items-center gap-1">
                 <I icon={CubeIcon} size={14} />{" "}
                 {c.opens.toLocaleString("ru-RU")}
@@ -506,7 +617,7 @@ export function CasePage({ id }: { id: string }) {
       </section>
 
       <div className="flex flex-col gap-1.5">
-        {Array.from({ length: run ? run.picks.length : count }, (_, i) => (
+        {Array.from({ length: run ? run.picks.length : n }, (_, i) => (
           <Strip
             key={i}
             c={c}
@@ -514,7 +625,7 @@ export function CasePage({ id }: { id: string }) {
             runId={run?.id ?? 0}
             won={revealed}
             onDone={i === 0 ? done : undefined}
-            compact={(run ? run.picks.length : count) > 1}
+            compact={(run ? run.picks.length : n) > 1}
           />
         ))}
       </div>
@@ -523,88 +634,184 @@ export function CasePage({ id }: { id: string }) {
         {revealed &&
           run &&
           (run.picks.length === 1 ? (
-            <Reveal item={run.picks[0].item} price={c.price} demo={run.demo} />
+            <Reveal
+              item={run.picks[0].item}
+              price={free ? FREE_BIG : c.price}
+              demo={run.demo}
+            />
           ) : (
             <Summary run={run} price={c.price} />
           ))}
       </div>
 
       {/* How many at once: a stepper, and the most you can afford. */}
-      <div className="flex items-center gap-2">
-        <div className="flex items-center rounded-2xl bg-panel-2 p-1">
-          <button
-            type="button"
-            aria-label="Меньше"
-            disabled={busy || count <= 1}
-            onClick={() => (
-              setCount((n) => n - 1),
-              setRun(null),
-              setRevealed(false)
-            )}
-            className="press flex size-10 items-center justify-center rounded-xl text-fg disabled:text-muted/50"
-          >
-            <I icon={MinusIcon} size={18} weight="bold" motion="tap" />
-          </button>
-          <span className="num t-title w-12 text-center">×{count}</span>
-          <button
-            type="button"
-            aria-label="Больше"
-            disabled={busy || count >= CASE_OPEN_MAX}
-            onClick={() => (
-              setCount((n) => n + 1),
-              setRun(null),
-              setRevealed(false)
-            )}
-            className="press flex size-10 items-center justify-center rounded-xl text-fg disabled:text-muted/50"
-          >
-            <I icon={PlusIcon} size={18} weight="bold" motion="tap" />
-          </button>
+      {!free && (
+        <div className="flex items-center gap-2">
+          <div className="flex items-center rounded-2xl bg-panel-2 p-1">
+            <button
+              type="button"
+              aria-label="Меньше"
+              disabled={busy || count <= 1}
+              onClick={() => (
+                setCount((n) => n - 1),
+                setRun(null),
+                setRevealed(false)
+              )}
+              className="press flex size-10 items-center justify-center rounded-xl text-fg disabled:text-muted/50"
+            >
+              <I icon={MinusIcon} size={18} weight="bold" motion="tap" />
+            </button>
+            <span className="num t-title w-12 text-center">×{count}</span>
+            <button
+              type="button"
+              aria-label="Больше"
+              disabled={busy || count >= CASE_OPEN_MAX}
+              onClick={() => (
+                setCount((n) => n + 1),
+                setRun(null),
+                setRevealed(false)
+              )}
+              className="press flex size-10 items-center justify-center rounded-xl text-fg disabled:text-muted/50"
+            >
+              <I icon={PlusIcon} size={18} weight="bold" motion="tap" />
+            </button>
+          </div>
+          {[3, 5, 10].map((n) => (
+            <button
+              key={n}
+              type="button"
+              disabled={busy}
+              onClick={() => (setCount(n), setRun(null), setRevealed(false))}
+              className={`press num t-label h-12 flex-1 rounded-2xl font-bold ${count === n ? "bg-fg text-ink" : "bg-panel-2 text-fg"}`}
+            >
+              ×{n}
+            </button>
+          ))}
         </div>
-        {[3, 5, 10].map((n) => (
-          <button
-            key={n}
-            type="button"
-            disabled={busy}
-            onClick={() => (setCount(n), setRun(null), setRevealed(false))}
-            className={`press num t-label h-12 flex-1 rounded-2xl font-bold ${count === n ? "bg-fg text-ink" : "bg-panel-2 text-fg"}`}
-          >
-            ×{n}
-          </button>
-        ))}
-      </div>
+      )}
 
       {error && <p className="text-sm text-hot">{error}</p>}
+      {free && fs && (
+        <div className="grid grid-cols-2 gap-2">
+          <div className="flex flex-col gap-1.5 rounded-2xl border border-line bg-panel p-3">
+            <div className="t-micro text-muted">Сегодня</div>
+            {fs.dailyUsed ? (
+              <div className="num t-label inline-flex items-center gap-1.5 font-bold text-fg">
+                <I icon={ClockCountdownIcon} size={16} /> {clock(left)}
+              </div>
+            ) : dailyReady ? (
+              <div className="t-label font-bold text-win">Готов</div>
+            ) : (
+              <div className="flex items-center gap-2">
+                <div className="flex flex-1 gap-1" aria-hidden="true">
+                  {Array.from({ length: fs.adsNeed }, (_, j) => (
+                    <span
+                      key={j}
+                      className={`h-1.5 flex-1 rounded-full ${j < fs.adsToday ? "bg-ticket" : "bg-line"}`}
+                    />
+                  ))}
+                </div>
+                <span className="num t-micro shrink-0 text-muted">
+                  {Math.min(fs.adsToday, fs.adsNeed)}/{fs.adsNeed}
+                </span>
+              </div>
+            )}
+          </div>
+          <div className="flex flex-col gap-1.5 rounded-2xl border border-line bg-panel p-3">
+            <div className="t-micro text-muted">В запасе</div>
+            <div
+              className={`num t-label inline-flex items-center gap-1.5 font-bold ${fs.keys > 0 ? "text-ticket" : "text-fg"}`}
+            >
+              <I icon={CubeIcon} size={16} weight="fill" /> {fs.keys}
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className="flex gap-2">
-        <button
-          type="button"
-          disabled={
-            busy ||
-            !c.inStock ||
-            status !== "ready" ||
-            c.price * count > balance
-          }
-          onClick={() => open(false)}
-          className="press t-body flex h-14 flex-1 items-center justify-center gap-2 rounded-2xl bg-ticket font-bold text-ticket-ink disabled:bg-panel-2 disabled:text-muted"
-        >
-          {busy ? (
-            <>
-              <I icon={CircleNotchIcon} size={20} weight="bold" motion="spin" />{" "}
-              Открываем…
-            </>
-          ) : !c.inStock ? (
-            "Нет в наличии"
-          ) : c.price * count > balance ? (
-            "Не хватает билетов"
+        {free ? (
+          opensNow > 0 || busy ? (
+            <button
+              type="button"
+              disabled={busy || status !== "ready"}
+              onClick={() => open(false)}
+              className="press t-body flex h-14 flex-1 items-center justify-center gap-2 rounded-2xl bg-ticket font-bold text-ticket-ink disabled:bg-panel-2 disabled:text-muted"
+            >
+              {busy ? (
+                <>
+                  <I
+                    icon={CircleNotchIcon}
+                    size={20}
+                    weight="bold"
+                    motion="spin"
+                  />{" "}
+                  Открываем…
+                </>
+              ) : (
+                <>
+                  Открыть бесплатно
+                  {opensNow > 1 && (
+                    <span className="num rounded-full bg-black/12 px-2.5 py-0.5">
+                      ×{opensNow}
+                    </span>
+                  )}
+                </>
+              )}
+            </button>
+          ) : fs && !fs.dailyUsed ? (
+            <button
+              type="button"
+              onClick={() => setState({ openCase: null, tab: "earn" })}
+              className="press t-body flex h-14 flex-1 items-center justify-center gap-2 rounded-2xl bg-ticket font-bold text-ticket-ink"
+            >
+              <I icon={MonitorPlayIcon} size={20} weight="fill" />
+              Ещё {adsLeft} {plural(adsLeft, "ролик", "ролика", "роликов")}
+            </button>
           ) : (
-            <>
-              Открыть
-              <span className="num inline-flex items-center gap-1 rounded-full bg-black/12 px-2.5 py-0.5">
-                <TicketIcon className="size-4" />{" "}
-                {formatTickets(c.price * count)}
+            <button
+              type="button"
+              onClick={() => setState({ openCase: null, tab: "earn" })}
+              className="press t-body flex h-14 flex-1 items-center justify-center gap-2 rounded-2xl border border-dashed border-hot/60 bg-black/30 font-bold text-hot"
+            >
+              Позвать друга
+              <span className="num inline-flex items-center gap-1 rounded-full bg-hot/15 px-2.5 py-0.5">
+                +{FREE_REF_INVITER_OPENS}{" "}
+                <I icon={CubeIcon} size={16} weight="fill" />
               </span>
-            </>
-          )}
-        </button>
+            </button>
+          )
+        ) : (
+          <button
+            type="button"
+            disabled={
+              busy ||
+              !c.inStock ||
+              status !== "ready" ||
+              c.price * count > balance
+            }
+            onClick={() => open(false)}
+            className="press t-body flex h-14 flex-1 items-center justify-center gap-2 rounded-2xl bg-ticket font-bold text-ticket-ink disabled:bg-panel-2 disabled:text-muted"
+          >
+            {busy ? (
+              <>
+                <I icon={CircleNotchIcon} size={20} weight="bold" motion="spin" />{" "}
+                Открываем…
+              </>
+            ) : !c.inStock ? (
+              "Нет в наличии"
+            ) : c.price * count > balance ? (
+              "Не хватает билетов"
+            ) : (
+              <>
+                Открыть
+                <span className="num inline-flex items-center gap-1 rounded-full bg-black/12 px-2.5 py-0.5">
+                  <TicketIcon className="size-4" />{" "}
+                  {formatTickets(c.price * count)}
+                </span>
+              </>
+            )}
+          </button>
+        )}
         <button
           type="button"
           disabled={busy}
@@ -639,7 +846,7 @@ export function CasePage({ id }: { id: string }) {
                   filter: `drop-shadow(0 6px 14px ${rarity(it).color}55)`,
                 }}
               >
-                <Prize it={it} />
+                <Prize it={it} live />
               </span>
               <div className="w-full truncate text-[13px] font-bold">
                 {it.kind === "gift"
@@ -659,6 +866,25 @@ export function CasePage({ id }: { id: string }) {
         </ul>
       </section>
 
+      {free && (
+        <Rules>
+          <p>
+            Один кейс в день — после {fs?.adsNeed ?? 3} роликов за сегодня.
+            День считается по UTC.
+          </p>
+          <p>
+            Друг посмотрел {REF_ACTIVATE_ADS} роликов — вам{" "}
+            {FREE_REF_INVITER_OPENS} кейса, ему {FREE_REF_FRIEND_OPENS}. Они
+            лежат в запасе и не сгорают.
+          </p>
+          <p>
+            Внутри всегда билеты.
+            {giftItem
+              ? ` Шанс на подарок «${giftItem.name}» — ${fmtChance(giftItem.chance)}: он придёт в Telegram.`
+              : ""}
+          </p>
+        </Rules>
+      )}
       {c.author && (
         <Rules>
           <p>

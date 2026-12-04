@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { DAILY_REWARDS, REF_FRIEND_BONUS, REF_INVITER_BONUS, dailyReward, parseRef, refShareMilli, refTier } from '@lootgifts/shared/rewards';
+import { DAILY_REWARDS, dailyReward, parseRef, refShareMilli, refTier } from '@lootgifts/shared/rewards';
+import { FREE_REF_FRIEND_OPENS, FREE_REF_INVITER_OPENS } from '@lootgifts/shared/freecase';
 
 describe('daily streak', () => {
   it('pays the week and repeats it', () => {
@@ -29,8 +30,8 @@ describe('friends', () => {
     expect(refShareMilli(10, 2500)).toBe(2500);
     expect(refShareMilli(50, 1500)).toBe(7500);
   });
-  it('pays bonuses of 100 and 50 (margins: economy.test.ts)', () => {
-    expect([REF_INVITER_BONUS, REF_FRIEND_BONUS]).toEqual([100, 50]);
+  it('pays an active friend in free-case openings: 3 and 2 (margins: economy.test.ts)', () => {
+    expect([FREE_REF_INVITER_OPENS, FREE_REF_FRIEND_OPENS]).toEqual([3, 2]);
   });
   it('parses only ref_<id>', () => {
     expect(parseRef('ref_123')).toBe(123);

@@ -78,5 +78,6 @@ export function authorShare(price: number): number {
 /** "12.5%" from parts per million. */
 export function fmtChance(ppm: number): string {
   const p = ppm / 10_000;
+  if (p > 0 && p < 0.01) return `${p.toFixed(3)}%`;
   return `${p >= 10 ? p.toFixed(1).replace(/\.0$/, '') : p >= 1 ? p.toFixed(2).replace(/0$/, '').replace(/\.0$/, '') : p.toFixed(2)}%`;
 }
