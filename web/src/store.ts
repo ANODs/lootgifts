@@ -4,7 +4,7 @@ import { useSyncExternalStore } from 'react';
 import type { ApiUser, PublicConfig } from '@lootgifts/shared/api';
 
 export type Tab = 'earn' | 'games' | 'cases' | 'market' | 'profile';
-export type Game = 'roulette' | 'honeypot' | 'crash' | 'chart' | 'mines' | 'plinko' | 'slots' | 'poker';
+export type Game = 'pile' | 'roulette' | 'honeypot' | 'crash' | 'chart' | 'mines' | 'plinko' | 'slots' | 'poker';
 
 export interface State {
   tab: Tab;

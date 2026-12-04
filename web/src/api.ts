@@ -24,6 +24,8 @@ import type { CaseItemDef } from '@lootgifts/shared/cases';
 import type { GramTopup, TopupOptions, TopupStatus } from '@lootgifts/shared/topup';
 import type { DailyStatus, RewardsResponse } from '@lootgifts/shared/rewards';
 import type { FreeCaseResponse, FreeOpenResponse } from '@lootgifts/shared/freecase';
+import type { PileState, PileThrowResponse } from '@lootgifts/shared/pile';
+import type { StockBuyResponse } from '@lootgifts/shared/api';
 import { tg } from './tg';
 
 const BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') ?? '';
@@ -45,6 +47,12 @@ let token: string | null = null;
 export function liveUrl(game: 'roulette' | 'honeypot' | 'crash' | 'chart'): string {
   const http = BASE || location.origin;
   return `${http.replace(/^http/, 'ws')}/api/live/${game}/ws`;
+}
+
+/** WebSocket that tells the pile's viewers something changed. */
+export function pileWsUrl(): string {
+  const http = BASE || location.origin;
+  return `${http.replace(/^http/, 'ws')}/api/pile/ws`;
 }
 
 /** Local development only: initData signed with the local test bot token. Never in a production build. */
@@ -174,6 +182,12 @@ export const api = {
   gramStatus: (id: string) => request<TopupStatus>(`/api/topup/gram/${encodeURIComponent(id)}`),
   buy: (collectionId: string, key: string) =>
     request<BuyResponse>('/api/market/buy', { method: 'POST', body: JSON.stringify({ collectionId, key }) }),
+  pile: () => request<PileState>('/api/pile'),
+  pileThrow: (collectionId: string, key: string) =>
+    request<PileThrowResponse>('/api/pile/throw', { method: 'POST', body: JSON.stringify({ collectionId, key }) }),
+  pileClaim: () => request<{ balance: number; amount: number }>('/api/pile/claim', { method: 'POST' }),
+  stockBuy: (stockId: string, key: string) =>
+    request<StockBuyResponse>('/api/market/stock', { method: 'POST', body: JSON.stringify({ stockId, key }) }),
   lucky: (collectionId: string, stake: number, key: string) =>
     request<LuckyResponse>('/api/market/lucky', { method: 'POST', body: JSON.stringify({ collectionId, stake, key }) }),
 };

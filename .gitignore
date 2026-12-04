@@ -10,3 +10,10 @@ dist/
 _legacy-v0/
 .secrets*
 *.secret.txt
+# Userbot: its virtualenv, settings and the Telegram session never go to git
+userbot/.venv/
+userbot/.env
+userbot/state.json
+*.session
+*.session-journal
+__pycache__/

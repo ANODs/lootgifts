@@ -139,6 +139,13 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
     if (path === '/admin/scan-gram' && method === 'POST') {
       return json(await scanGramDiagnose(env));
     }
+    if (path === '/admin/pile' && method === 'GET') {
+      return json(await bank(env).pileAdmin());
+    }
+    if (path === '/admin/pile/end' && method === 'POST') {
+      const r = await bank(env).pileEndNow();
+      return r ? json(r) : fail('no_round', 409, 'The open round has no throws yet');
+    }
     if (path === '/admin/users' && method === 'GET') {
       return json({ users: await bank(env).adminUsers() });
     }
@@ -153,6 +160,42 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
       const b = await req.json<{ userId: number; amount: number; ref: string; note?: string }>();
       const r = await bank(env).adminCredit(b.userId, b.amount, String(b.ref), b.note ?? 'Корректировка');
       return r ? json(r) : fail('bad_request', 400);
+    }
+    return fail('not_found', 404);
+  }
+
+  // --- Userbot daemon (userbot/daemon.py) --------------------------------
+  if (path.startsWith('/userbot/')) {
+    const key = req.headers.get('X-Userbot-Key') ?? '';
+    if (!env.USERBOT_SECRET || !safeEqual(key, env.USERBOT_SECRET)) return fail('forbidden', 403);
+    if (path === '/userbot/hello' && method === 'POST') {
+      const b = await req.json<{ username?: string }>().catch(() => ({}) as { username?: string });
+      if (!b.username) return fail('bad_request', 400);
+      await bank(env).userbotHello(String(b.username));
+      return json({ ok: true });
+    }
+    if (path === '/userbot/intake' && method === 'POST') {
+      const b = await req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
+      const g = {
+        msgId: Number(b.msgId),
+        fromId: Number(b.fromId),
+        fromName: String(b.fromName ?? ''),
+        slug: String(b.slug ?? ''),
+        title: String(b.title ?? ''),
+        number: Number(b.number),
+        canTransferAt: Number(b.canTransferAt ?? 0) || 0,
+      };
+      if (![g.msgId, g.fromId, g.number].every((n) => Number.isSafeInteger(n) && n > 0) || !g.slug) return fail('bad_request', 400);
+      return json(await bank(env).userbotIntake(g));
+    }
+    if (path === '/userbot/jobs' && method === 'GET') {
+      return json({ jobs: await bank(env).userbotJobs() });
+    }
+    const job = path.match(/^\/userbot\/jobs\/([A-Za-z0-9_-]{4,32})$/);
+    if (job && method === 'POST') {
+      const b = await req.json<{ ok?: boolean; reason?: string; final?: boolean; stillOwned?: boolean }>().catch(() => ({}) as { ok?: boolean });
+      const r = await bank(env).userbotDone(job[1], { ok: Boolean(b.ok), reason: (b as { reason?: string }).reason, final: (b as { final?: boolean }).final, stillOwned: (b as { stillOwned?: boolean }).stillOwned });
+      return r ? json(r) : fail('not_found', 404);
     }
     return fail('not_found', 404);
   }
@@ -208,6 +251,12 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
     const table = live[1] === 'roulette' ? roulette(env) : live[1] === 'crash' ? crash(env) : live[1] === 'chart' ? chart(env) : honeypot(env);
     if (live[2]) return table.fetch(req);
     return json(await table.snapshot());
+  }
+
+  // Пелимида: anyone may watch; the session, when there is one, adds the player's own numbers.
+  if (path === '/api/pile/ws' && method === 'GET') return bank(env).fetch(req);
+  if (path === '/api/pile' && method === 'GET') {
+    return json(await bank(env).pileState(await sessionUser(env, req)));
   }
 
   if (path === '/api/auth' && method === 'POST') {
@@ -415,6 +464,27 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
         : await bank(env).placeLucky(uid, body.collectionId, Number(body.stake), key);
     if (!r.ok) return fail(r.code, r.code === 'no_funds' ? 402 : 409, r.message);
     return json(r.value);
+  }
+
+  if (path === '/api/pile/throw' && method === 'POST') {
+    const b = await req.json<{ collectionId?: string; key?: string }>().catch(() => ({}) as { collectionId?: string; key?: string });
+    const key = String(b.key ?? '');
+    if (!/^[A-Za-z0-9_-]{8,64}$/.test(key)) return fail('bad_key', 400);
+    if (typeof b.collectionId !== 'string') return fail('bad_item', 400);
+    const r = await bank(env).pileThrow(uid, b.collectionId, key);
+    return r.ok ? json(r.value) : fail(r.code, r.code === 'no_funds' ? 402 : 409, r.message);
+  }
+  if (path === '/api/pile/claim' && method === 'POST') {
+    const r = await bank(env).pileClaim(uid);
+    return r.ok ? json(r.value) : fail(r.code, 409, r.message);
+  }
+  if (path === '/api/market/stock' && method === 'POST') {
+    const b = await req.json<{ stockId?: string; key?: string }>().catch(() => ({}) as { stockId?: string; key?: string });
+    const key = String(b.key ?? '');
+    if (!/^[A-Za-z0-9_-]{8,64}$/.test(key)) return fail('bad_key', 400);
+    if (typeof b.stockId !== 'string') return fail('bad_item', 400);
+    const r = await bank(env).stockBuy(uid, b.stockId, key);
+    return r.ok ? json(r.value) : fail(r.code, r.code === 'no_funds' ? 402 : 409, r.message);
   }
 
   // --- Daily streak and friends ---

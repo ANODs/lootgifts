@@ -47,6 +47,9 @@ export type LedgerKind =
   | 'topup'
   | 'author'
   | 'referral'
+  | 'pile_throw'
+  | 'pile_royalty'
+  | 'pile_prize'
   | 'admin';
 
 export interface LedgerEntry {
@@ -90,7 +93,8 @@ export type OrderStatus =
   | 'sending' //     sent to Telegram, waiting for confirmation
   | 'delivered' //   arrived in the player's Telegram
   | 'refunded' //    could not buy; tickets returned
-  | 'attention'; //  bought but not delivered; needs a human
+  | 'attention' //  bought but not delivered; needs a human
+  | 'stocked'; //    house order: bought into the pile's stock, not sent to anyone
 
 export interface ApiOrder {
   id: string;
@@ -132,6 +136,13 @@ export interface MarketResponse {
   /** USD per 1 GRAM, decimal string. */
   gramUsd: string;
   items: MarketItem[];
+  /** Gifts the house holds (the pile's): bought for tickets, they arrive at once. */
+  stock?: import('./pile').StockItem[];
+}
+
+export interface StockBuyResponse {
+  order: ApiOrder;
+  balance: number;
 }
 
 export interface ApiError {

@@ -50,6 +50,8 @@ export interface Env {
   WEBHOOK_SECRET: string;
   ADSGRAM_SECRET: string;
   PORTALS_API_KEY: string;
+  /** Shared with the userbot daemon (userbot/): it reports gifts and takes delivery jobs with it. */
+  USERBOT_SECRET?: string;
 }
 
 export function int(value: string | null | undefined, fallback: number): number {

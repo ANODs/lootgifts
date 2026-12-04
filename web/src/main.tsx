@@ -23,6 +23,7 @@ import { Chart } from './screens/Chart';
 import { Mines } from './screens/Mines';
 import { Plinko } from './screens/Plinko';
 import { Slots } from './screens/Slots';
+import { Pile } from './screens/Pile';
 
 let booted = false;
 
@@ -36,7 +37,7 @@ async function boot() {
   const start = tg?.initDataUnsafe.start_param ?? new URLSearchParams(location.search).get('startapp');
   if (start && ['earn', 'games', 'cases', 'market', 'profile'].includes(start)) setState({ tab: start as Tab });
   if (start?.startsWith('case_')) setState({ tab: 'cases', openCase: { id: start.slice(5), name: 'Кейс' } });
-  if (start && ['roulette', 'honeypot', 'crash', 'chart', 'mines', 'plinko', 'slots', 'poker'].includes(start)) {
+  if (start && ['pile', 'roulette', 'honeypot', 'crash', 'chart', 'mines', 'plinko', 'slots', 'poker'].includes(start)) {
     setState({ tab: 'games', game: start as Game });
   }
 
@@ -88,7 +89,9 @@ function App() {
       <Canvas panels={{ earn: <Earn />, games: <Games />, cases: <Cases />, market: <Market />, profile: <Profile /> }} />
       <GamePage
         render={(g) =>
-          g === 'roulette' ? (
+          g === 'pile' ? (
+            <Pile />
+          ) : g === 'roulette' ? (
             <Roulette />
           ) : g === 'honeypot' ? (
             <Honeypot />

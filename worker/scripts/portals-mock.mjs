@@ -61,7 +61,8 @@ http
     }
     if (p === '/nfts' && req.method === 'POST') {
       const { id, price } = JSON.parse(body).nft_details[0];
-      const l = listings.find((x) => x.id === id);
+      const extra = EXTRA.find((c) => `nft-${c.short_name}` === id);
+      const l = listings.find((x) => x.id === id) ?? (extra && { id, price: extra.floor_price });
       if (priceChangeOnce) {
         priceChangeOnce = false;
         return send(res, 200, { total_purchased: 0, updated_nfts: [{ id, old_price: price, current_price: '5.60' }] });

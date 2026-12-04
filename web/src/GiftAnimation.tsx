@@ -92,6 +92,60 @@ export function giftNum(slug: string | null | undefined): number {
   return (slug && GIFT_NUM[slug]) || 1;
 }
 
+export interface Backdrop {
+  /** The backdrop's middle, as #rrggbb. */
+  center: string;
+  /** Its edge, darker. */
+  edge: string;
+}
+
+const hex = (r: number, g: number, b: number) =>
+  '#' + [r, g, b].map((c) => Math.round(Math.max(0, Math.min(1, c)) * 255).toString(16).padStart(2, '0')).join('');
+
+/** The backdrop colours of a collectible, read from its Lottie (the "Background" layer's fill). */
+function readBackdrop(data: { layers?: { nm?: string }[] }): Backdrop | null {
+  const layer = data.layers?.find((l) => /^background$/i.test(l.nm ?? ''));
+  let found: Backdrop | null = null;
+  const walk = (o: unknown): void => {
+    if (found || !o || typeof o !== 'object') return;
+    const n = o as { ty?: string; g?: { p?: number; k?: { k?: unknown } }; c?: { k?: unknown } };
+    if (n.ty === 'gf' && Array.isArray(n.g?.k?.k) && typeof n.g?.p === 'number' && n.g.p >= 1) {
+      const k = n.g.k.k as number[];
+      const last = (n.g.p - 1) * 4;
+      if (typeof k[last + 3] === 'number') found = { center: hex(k[1], k[2], k[3]), edge: hex(k[last + 1], k[last + 2], k[last + 3]) };
+      return;
+    }
+    if (n.ty === 'fl' && Array.isArray(n.c?.k)) {
+      const [r, g, b] = n.c.k as number[];
+      const c = hex(r, g, b);
+      found = { center: c, edge: c };
+      return;
+    }
+    Object.values(o).forEach(walk);
+  };
+  walk(layer);
+  return found;
+}
+
+const backdrops = new Map<string, Promise<Backdrop | null>>();
+
+/**
+ * A collectible's backdrop colours. It also fetches the animation, so a gift
+ * shown after this resolves starts at once.
+ */
+export function giftBackdrop(slug: string, num = 1): Promise<Backdrop | null> {
+  const key = `${slug}-${num}`;
+  let p = backdrops.get(key);
+  if (!p) {
+    p = loadJson(lottieUrl(slug, num))
+      .then((t) => readBackdrop(JSON.parse(t)))
+      .catch(() => null);
+    backdrops.set(key, p);
+  }
+  if (ALLOWED) loadPlayer().catch(() => {});
+  return p;
+}
+
 const frames = new Map<string, Promise<string | null>>();
 
 /**
@@ -177,6 +231,7 @@ export function GiftAnimation({
   bare = false,
   num = 1,
   stageClassName = '',
+  quiet = false,
 }: {
   slug: string;
   /** Which collectible's animation (models differ between numbers). */
@@ -190,6 +245,8 @@ export function GiftAnimation({
   bare?: boolean;
   /** For the animation only, not the poster: e.g. a scale, when the poster is a thumbnail that fills its frame. */
   stageClassName?: string;
+  /** No gift-icon placeholder while loading (a background shows its own ground meanwhile). */
+  quiet?: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
@@ -282,7 +339,7 @@ export function GiftAnimation({
           className={`absolute inset-0 size-full object-contain transition-opacity duration-300 ${live ? 'opacity-0' : 'opacity-100'}`}
         />
       ) : (
-        !live && (
+        !live && !quiet && (
           <div className="absolute inset-0 flex items-center justify-center text-muted" aria-hidden="true">
             <I icon={GiftIcon} size="45%" />
           </div>

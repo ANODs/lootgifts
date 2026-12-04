@@ -21,6 +21,7 @@ export const TABS: { id: Tab; label: string; icon: PhIcon }[] = [
 ];
 
 export const GAME_TITLES: Record<Game, string> = {
+  pile: 'Пелимида',
   roulette: 'Рулетка',
   honeypot: 'Honeypot',
   crash: 'Краш',

@@ -6,8 +6,10 @@ import { api, ApiError, newKey } from '../api';
 import { GiftAnimation } from '../GiftAnimation';
 import { setState, useStore } from '../store';
 import { haptic } from '../tg';
-import { I, SortAscendingIcon, SortDescendingIcon } from '../icons';
+import { I, LightningIcon, SortAscendingIcon, SortDescendingIcon } from '../icons';
 import { Pill, Screen, Sheet, TicketIcon, Tickets } from '../ui';
+import type { StockItem } from '@lootgifts/shared/pile';
+import { StockCard, StockSheet } from '../Stock';
 
 type Sort = 'cheap' | 'expensive';
 
@@ -370,6 +372,7 @@ export function Market() {
   const [sort, setSort] = useState<Sort>('cheap');
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState<MarketItem | null>(null);
+  const [openStock, setOpenStock] = useState<StockItem | null>(null);
   const close = useCallback(() => setOpen(null), []);
   const load = useCallback(() => {
     api
@@ -379,6 +382,11 @@ export function Market() {
   }, []);
 
   useEffect(load, [load]);
+
+  const stock = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return (data?.stock ?? []).filter((i) => !q || i.name.toLowerCase().includes(q));
+  }, [data, query]);
 
   const items = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -418,6 +426,23 @@ export function Market() {
         </button>
       </div>
 
+      {stock.length > 0 && (
+        <section className="flex flex-col gap-2">
+          <div className="flex items-center gap-1.5">
+            <I icon={LightningIcon} size={18} weight="fill" className="text-win" />
+            <h2 className="t-title" style={{ fontFamily: 'var(--font-body)' }}>
+              У нас в наличии
+            </h2>
+            <span className="t-label ml-auto text-muted">придут сразу</span>
+          </div>
+          <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4">
+            {stock.map((s) => (
+              <StockCard key={s.id} item={s} compact onOpen={() => setOpenStock(s)} />
+            ))}
+          </div>
+        </section>
+      )}
+
       {error && <p className="text-sm text-hot">{error}</p>}
       {!data && !error && (
         <div className="grid grid-cols-2 gap-3" aria-hidden="true">
@@ -444,6 +469,7 @@ export function Market() {
         ))}
       </div>
       <GiftSheet item={open} onClose={close} onOrdered={load} />
+      <StockSheet item={openStock} onClose={() => setOpenStock(null)} onBought={load} />
     </Screen>
   );
 }

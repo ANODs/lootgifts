@@ -13,6 +13,7 @@ const ORDER_STATUS: Record<OrderStatus, { label: string; tone: 'muted' | 'hot' |
   delivered: { label: 'В Telegram', tone: 'win' },
   refunded: { label: 'Билеты возвращены', tone: 'muted' },
   attention: { label: 'Решаем вручную', tone: 'hot' },
+  stocked: { label: 'В куче', tone: 'muted' },
 };
 const ACTIVE: OrderStatus[] = ['queued', 'bought', 'sending'];
 
@@ -83,6 +84,9 @@ const KIND_LABEL: Record<LedgerKind, string> = {
   topup: 'Пополнение',
   author: 'Автору кейса',
   referral: 'Друзья',
+  pile_throw: 'Пелимида',
+  pile_royalty: 'Роялти',
+  pile_prize: 'Приз Пелимиды',
   admin: 'Корректировка',
 };
 

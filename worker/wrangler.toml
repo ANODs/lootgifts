@@ -101,3 +101,4 @@ ADS_CLIENT_CLAIM = "0"
 #   WEBHOOK_SECRET   — random string, Telegram sends it in X-Telegram-Bot-Api-Secret-Token
 #   ADSGRAM_SECRET   — random string, part of the AdsGram reward URL
 #   PORTALS_API_KEY  — Portals Partner API key
+#   USERBOT_SECRET   — random string, the Пелимида userbot sends it in X-Userbot-Key

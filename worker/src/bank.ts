@@ -81,6 +81,9 @@ import type { TelegramUser } from './crypto';
 import { randomId } from './crypto';
 import { portals, PortalsError, PORTALS_GAP_MS, sleep } from './portals';
 import { notify } from './telegram';
+import { PileBook, PILE_SCHEMA, type Settled } from './pile';
+import { ownGiftValue, type PileState, type StockItem } from '@lootgifts/shared/pile';
+import { priceInTickets } from '@lootgifts/shared/pricing';
 
 export class OrderError extends Error {
   constructor(
@@ -300,6 +303,8 @@ CREATE TABLE IF NOT EXISTS case_opens (
 `;
 
 const ACTIVE = `('queued','bought','sending')`;
+/** Orders the alarm works on: everything but gifts the userbot delivers itself. */
+const DRIVEN = `status IN ('queued','bought','sending') AND source = 'portals'`;
 
 type Row = Record<string, SqlStorageValue>;
 
@@ -349,6 +354,7 @@ function toUser(r: Row): ApiUser {
 
 export class Bank extends DurableObject<Env> {
   private sql: SqlStorage;
+  private pile: PileBook;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -356,9 +362,33 @@ export class Bank extends DurableObject<Env> {
     this.sql.exec(SCHEMA);
     this.sql.exec(GAMES_SCHEMA);
     this.sql.exec(REWARDS_SCHEMA);
+    this.sql.exec(PILE_SCHEMA);
     // v2: whether the bot may message the user (they pressed Start or allowed it in the app).
     const cols = this.sql.exec(`SELECT name FROM pragma_table_info('users')`).toArray().map((r) => r.name);
     if (!cols.includes('write_ok')) this.sql.exec('ALTER TABLE users ADD COLUMN write_ok INTEGER NOT NULL DEFAULT 0');
+    // v3: orders that deliver a gift the house already holds (the pile's stock).
+    const ocols = this.sql.exec(`SELECT name FROM pragma_table_info('orders')`).toArray().map((r) => r.name);
+    if (!ocols.includes('source')) this.sql.exec(`ALTER TABLE orders ADD COLUMN source TEXT NOT NULL DEFAULT 'portals'`);
+    if (!ocols.includes('stock_id')) this.sql.exec('ALTER TABLE orders ADD COLUMN stock_id TEXT');
+    this.pile = new PileBook({
+      sql: this.sql,
+      tx: (fn) => this.ctx.storage.transactionSync(fn),
+      apply: (userId, delta, kind, ref, note, nowSec) => this.applyInTx(userId, delta, kind, ref, note, nowSec),
+      inviter: (userId) => {
+        const r = this.sql.exec('SELECT inviter_id FROM referrals WHERE user_id = ?', userId).toArray()[0];
+        const id = r ? Number(r.inviter_id) : null;
+        return id !== null && this.userRow(id) ? id : null;
+      },
+      refCredit: (inviter, friend, milli) => {
+        this.sql.exec('UPDATE referrals SET earned_milli = earned_milli + ? WHERE user_id = ?', milli, friend);
+        this.sql.exec(
+          'INSERT INTO ref_wallet (user_id, pending_milli) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET pending_milli = pending_milli + excluded.pending_milli',
+          inviter,
+          milli,
+        );
+      },
+      getKv: (k) => this.getKv(k),
+    });
   }
 
   setWriteOk(userId: number, ok = true): void {
@@ -1724,7 +1754,7 @@ export class Bank extends DurableObject<Env> {
         return { ...toItem(s, i, this.env), inStock: need <= available && need <= dayLeft };
       })
       .filter((i) => i.priceTickets > 0);
-    return { updatedAt: s.updatedAt, gramUsd: s.gramUsd, items };
+    return { updatedAt: s.updatedAt, gramUsd: s.gramUsd, items, stock: this.stockList(s) };
   }
 
   // --- Orders ------------------------------------------------------------
@@ -1746,7 +1776,7 @@ export class Bank extends DurableObject<Env> {
 
   orders(userId: number, limit = 30): ApiOrder[] {
     return this.sql
-      .exec('SELECT * FROM orders WHERE user_id = ? ORDER BY created_at DESC LIMIT ?', userId, limit)
+      .exec(`SELECT * FROM orders WHERE user_id = ? AND kind != 'pile' ORDER BY created_at DESC LIMIT ?`, userId, limit)
       .toArray()
       .map((r) => this.toOrder(r));
   }
@@ -1770,7 +1800,7 @@ export class Bank extends DurableObject<Env> {
 
   private insertOrder(
     userId: number,
-    kind: 'buy' | 'lucky' | 'case',
+    kind: 'buy' | 'lucky' | 'case' | 'pile',
     key: string,
     q: ReturnType<Bank['quote']>,
     priceTickets: number,
@@ -1801,6 +1831,360 @@ export class Bank extends DurableObject<Env> {
   private kick(): void {
     // Let the alarm handler pick the order up right away.
     void this.ctx.storage.setAlarm(Date.now() + 50);
+  }
+
+  // --- Пелимида (worker/src/pile.ts) ---------------------------------------
+
+  /** Pays out a finished round, tells the winners and everyone watching. */
+  private settlePile(nowSec = Math.floor(Date.now() / 1000)): Settled | null {
+    const s = this.pile.settleIfDue(nowSec);
+    if (!s) return null;
+    this.pileChanged();
+    for (const w of s.winners.slice(0, 10)) {
+      if (!this.writeOk(w.userId)) continue;
+      void notify(
+        this.env,
+        w.userId,
+        `🏆 <b>Пелимида, раунд ${s.roundId}</b>\nВы на ${w.rank} месте: +${w.prize.toLocaleString('ru-RU')} билетов уже на балансе.`,
+        'Открыть',
+      );
+    }
+    return s;
+  }
+
+  /** Everyone following the pile refetches; the alarm follows the round clock. */
+  private pileChanged(): void {
+    const msg = JSON.stringify({ t: 'pile', at: Date.now() });
+    for (const ws of this.ctx.getWebSockets('pile')) {
+      try {
+        ws.send(msg);
+      } catch {
+        /* closed */
+      }
+    }
+    const end = this.pile.endsAt();
+    if (end !== null) {
+      void this.ctx.storage.getAlarm().then((at) => {
+        if (at === null || at > end * 1000) return this.ctx.storage.setAlarm(Math.max(Date.now() + 50, end * 1000));
+      });
+    }
+  }
+
+  /** WebSocket for the pile's live updates (hibernating: idle sockets cost nothing). */
+  async fetch(req: Request): Promise<Response> {
+    if (req.headers.get('Upgrade') !== 'websocket') return new Response('expected websocket', { status: 426 });
+    const pair = new WebSocketPair();
+    this.ctx.acceptWebSocket(pair[1], ['pile']);
+    return new Response(null, { status: 101, webSocket: pair[0] });
+  }
+
+  async webSocketMessage(ws: WebSocket, msg: string | ArrayBuffer) {
+    if (msg === 'ping') ws.send('pong');
+  }
+
+  async webSocketClose(ws: WebSocket, code: number) {
+    try {
+      ws.close(code, 'bye');
+    } catch {
+      /* already closed */
+    }
+  }
+
+  pileState(userId: number | null): PileState {
+    const nowSec = Math.floor(Date.now() / 1000);
+    this.settlePile(nowSec);
+    return this.pile.state(userId, nowSec);
+  }
+
+  /**
+   * Throws a market gift into the round for its ticket price. The house then
+   * buys that gift on Portals into the pile's stock, when the prize fund and
+   * the day's limit allow; the throw counts either way.
+   */
+  pileThrow(userId: number, collectionId: string, key: string): Placed<{ balance: number; value: number; state: PileState }> {
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (!this.userRow(userId)) return { ok: false, code: 'no_user', message: 'Войдите заново.' };
+    this.settlePile(nowSec);
+    const ref = `${userId}:${key}`;
+    const seen = this.pile.findThrow(ref);
+    if (seen) {
+      return { ok: true, value: { balance: this.me(userId)?.balance ?? 0, value: Number(seen.value), state: this.pile.state(userId, nowSec) } };
+    }
+    const s = this.snapshot();
+    const i = s?.items.find((x) => x.id === collectionId);
+    if (!s || !i) return { ok: false, code: 'not_found', message: 'Такого подарка нет в маркете.' };
+    const item = toItem(s, i, this.env);
+    if (item.priceTickets <= 0) return { ok: false, code: 'not_found', message: 'Цена ещё не известна.' };
+    let restock: ReturnType<Bank['quote']> | null = null;
+    try {
+      restock = this.quote(collectionId, nowSec);
+    } catch {
+      restock = null; // fund or day limit: the throw still counts, the pile just gets no new gift
+    }
+    try {
+      const balance = this.ctx.storage.transactionSync(() => {
+        this.pile.throwInTx(
+          { userId, source: 'market', collectionId, slug: item.slug, name: item.name, number: null, value: item.priceTickets, ref, debit: true },
+          nowSec,
+        );
+        // It stays with us, so nothing is reserved for sending it.
+        if (restock) this.insertOrder(userId, 'pile', key, { ...restock, fee: 0 }, 0, nowSec);
+        return this.me(userId)?.balance ?? 0;
+      });
+      if (restock) this.kick();
+      this.pileChanged();
+      return { ok: true, value: { balance, value: item.priceTickets, state: this.pile.state(userId, nowSec) } };
+    } catch (e) {
+      return this.placeError(e);
+    }
+  }
+
+  pileClaim(userId: number): Placed<{ balance: number; amount: number }> {
+    const r = this.pile.claim(userId, Math.floor(Date.now() / 1000));
+    if (!r) return { ok: false, code: 'empty', message: 'Пока нечего забирать.' };
+    this.pileChanged();
+    return { ok: true, value: r };
+  }
+
+  /** Owner's switch: ends the open round now (it must have a throw) and pays it out. */
+  pileEndNow(): Settled | null {
+    const nowSec = Math.floor(Date.now() / 1000);
+    this.sql.exec(`UPDATE pile_rounds SET ends_at = ? WHERE status = 'open' AND ends_at IS NOT NULL`, nowSec);
+    return this.settlePile(nowSec);
+  }
+
+  pileAdmin() {
+    return { rounds: this.pile.admin(), stock: this.sql.exec('SELECT * FROM stock ORDER BY added_at DESC LIMIT 100').toArray().map((r) => ({ ...r })) };
+  }
+
+  // --- The pile's stock: gifts the house holds, sold in the market ---------
+
+  /** Today's ticket price of a stocked gift: its collection's market price, or one from its floor at intake. */
+  private stockPrice(r: Row, s: Snapshot | null): number {
+    const i = s?.items.find((x) => x.id === r.collection_id);
+    if (s && i) return toItem(s, i, this.env).priceTickets;
+    if (!s) return 0;
+    return priceInTickets(toMicros(String(r.floor)), toMicros(s.gramUsd), {
+      ticketUsdMicros: Number(this.env.TICKET_USD_MICROS ?? 100) || 100,
+      bufferBps: Number(this.env.PRICE_BUFFER_BPS ?? 1500) || 1500,
+    }, toMicros(s.withdrawalFee ?? '0.45'));
+  }
+
+  private stockView(r: Row, s: Snapshot | null): StockItem {
+    return {
+      id: String(r.id),
+      collectionId: String(r.collection_id),
+      slug: String(r.slug),
+      name: String(r.name),
+      number: r.number === null ? null : Number(r.number),
+      priceTickets: this.stockPrice(r, s),
+      unlockAt: Number(r.unlock_at),
+      source: r.source as StockItem['source'],
+    };
+  }
+
+  stockList(s = this.snapshot()): StockItem[] {
+    return this.sql
+      .exec(`SELECT * FROM stock WHERE status = 'available' ORDER BY added_at DESC LIMIT 200`)
+      .toArray()
+      .map((r) => this.stockView(r, s))
+      .filter((x) => x.priceTickets > 0)
+      .sort((a, b) => a.priceTickets - b.priceTickets);
+  }
+
+  private addStock(
+    source: 'portals' | 'userbot',
+    c: { id: string; slug: string; name: string; floor: string },
+    number: number | null,
+    extRef: string,
+    unlockAt: number,
+    fromUser: number | null,
+    status: 'available' | 'held',
+    nowSec: number,
+  ): string {
+    const id = randomId(9);
+    this.sql.exec(
+      `INSERT INTO stock (id, source, collection_id, slug, name, number, ext_ref, floor, unlock_at, status, from_user, added_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(source, ext_ref) DO NOTHING`,
+      id,
+      source,
+      c.id,
+      c.slug,
+      c.name,
+      number,
+      extRef,
+      c.floor,
+      unlockAt,
+      status,
+      fromUser,
+      nowSec,
+    );
+    return id;
+  }
+
+  /** Buys a gift from the pile's stock: it leaves at once, no Portals purchase needed. */
+  stockBuy(userId: number, stockId: string, key: string): Placed<{ order: ApiOrder; balance: number }> {
+    const nowSec = Math.floor(Date.now() / 1000);
+    const existing = this.sql.exec('SELECT * FROM orders WHERE user_id = ? AND key = ?', userId, key).toArray()[0];
+    if (existing) return { ok: true, value: { order: this.toOrder(existing), balance: this.me(userId)?.balance ?? 0 } };
+    const r = this.sql.exec('SELECT * FROM stock WHERE id = ?', stockId).toArray()[0];
+    if (!r || r.status !== 'available') return { ok: false, code: 'not_found', message: 'Этот подарок уже забрали.' };
+    if (Number(r.unlock_at) > nowSec) {
+      const h = Math.ceil((Number(r.unlock_at) - nowSec) / 3600);
+      return { ok: false, code: 'locked', message: `Telegram отпустит этот подарок через ${h} ч.` };
+    }
+    const s = this.snapshot();
+    const price = this.stockPrice(r, s);
+    if (price <= 0) return { ok: false, code: 'not_found', message: 'Цена ещё не известна.' };
+    const userbot = r.source === 'userbot';
+    const fee = userbot ? 0 : toMicros(s?.withdrawalFee ?? '0.45');
+    if (!userbot && fee > this.available()) return { ok: false, code: 'out_of_stock', message: 'Отправка подарков на минуту занята. Попробуйте позже.' };
+    const botName = this.getKv('userbot:username');
+    if (userbot && !botName) return { ok: false, code: 'out_of_stock', message: 'Склад сейчас не отвечает. Попробуйте позже.' };
+    // The userbot can only send to someone it can find: by @username, or a player who has written to it.
+    if (userbot && !this.userRow(userId)?.username && !this.sql.exec(`SELECT 1 FROM stock WHERE from_user = ? AND source = 'userbot' LIMIT 1`, userId).toArray().length) {
+      return { ok: false, code: 'not_found', message: `Этот подарок отправляет @${botName}. Задайте себе @username в настройках Telegram и откройте приложение заново.` };
+    }
+    try {
+      const id = randomId(9);
+      const balance = this.ctx.storage.transactionSync(() => {
+        this.sql.exec(
+          `INSERT INTO orders (id, user_id, kind, key, collection_id, slug, name, price_tickets, max_gram, fee_gram, paid_gram,
+                               nft_id, gift_number, status, next_at, created_at, updated_at, source, stock_id)
+           VALUES (?, ?, 'buy', ?, ?, ?, ?, ?, 0, ?, 0, ?, ?, 'bought', ?, ?, ?, ?, ?)`,
+          id,
+          userId,
+          key,
+          String(r.collection_id),
+          String(r.slug),
+          String(r.name),
+          price,
+          fee,
+          String(r.ext_ref),
+          r.number,
+          nowSec,
+          nowSec,
+          nowSec,
+          userbot ? 'userbot' : 'portals',
+          stockId,
+        );
+        this.sql.exec(`UPDATE stock SET status = 'reserved', order_id = ? WHERE id = ?`, id, stockId);
+        return this.applyInTx(userId, -price, 'market_buy', id, `${r.name}${r.number ? ` #${r.number}` : ''}`, nowSec).balance;
+      });
+      if (!userbot) this.kick();
+      this.pileChanged();
+      return { ok: true, value: { order: this.toOrder(this.sql.exec('SELECT * FROM orders WHERE id = ?', id).one()), balance } };
+    } catch (e) {
+      return this.placeError(e);
+    }
+  }
+
+  // --- Userbot: the Telegram account that takes players' own gifts ---------
+
+  userbotHello(username: string): void {
+    this.setKv('userbot:username', username.replace(/^@/, '').slice(0, 64));
+    this.setKv('userbot:seen', String(Math.floor(Date.now() / 1000)));
+    this.pileChanged();
+  }
+
+  /**
+   * A player sent their own gift to the userbot: it joins the stock and is
+   * thrown into the round at its bare floor value. Repeats are harmless.
+   */
+  userbotIntake(g: {
+    msgId: number;
+    fromId: number;
+    fromName: string;
+    slug: string;
+    title: string;
+    number: number;
+    canTransferAt: number;
+  }): { status: 'thrown' | 'seen' | 'unpriced'; value: number; name: string; roundId: number } {
+    const nowSec = Math.floor(Date.now() / 1000);
+    this.settlePile(nowSec);
+    const ref = `gift:${g.msgId}`;
+    const seen = this.pile.findThrow(ref);
+    const roundId = this.pile.state(null, nowSec).round.id;
+    if (seen) return { status: 'seen', value: Number(seen.value), name: String(seen.name), roundId };
+    const s = this.snapshot();
+    const norm = (x: string) => x.toLowerCase().replace(/[^a-z0-9]/g, '');
+    const base = norm(g.slug.replace(/-\d+$/, ''));
+    const c = s?.items.find((i) => norm(i.slug) === base || norm(i.name) === norm(g.title));
+    const value = c && s ? ownGiftValue(toMicros(c.floor), toMicros(s.gramUsd), Number(this.env.TICKET_USD_MICROS ?? 100) || 100) : 0;
+    const coll = c ?? { id: `tg:${base}`, slug: base, name: g.title, floor: '0' };
+    this.ctx.storage.transactionSync(() => {
+      this.sql.exec(
+        `INSERT OR IGNORE INTO users (id, first_name, balance, created_at, seen_at) VALUES (?, ?, 0, ?, ?)`,
+        g.fromId,
+        (g.fromName || 'Игрок').slice(0, 64),
+        nowSec,
+        nowSec,
+      );
+      this.addStock('userbot', coll, g.number, String(g.msgId), g.canTransferAt, g.fromId, value > 0 ? 'available' : 'held', nowSec);
+      if (value > 0) {
+        this.pile.throwInTx(
+          { userId: g.fromId, source: 'gift', collectionId: coll.id, slug: coll.slug, name: coll.name, number: g.number, value, ref, debit: false },
+          nowSec,
+        );
+      }
+    });
+    if (value <= 0) {
+      if (this.env.OWNER_ID) {
+        void notify(this.env, this.env.OWNER_ID, `⚠️ Юзербот получил ${g.title} #${g.number} от ${g.fromId}, но такой коллекции нет в маркете. Подарок отложен.`);
+      }
+      return { status: 'unpriced', value: 0, name: g.title, roundId };
+    }
+    this.pileChanged();
+    return { status: 'thrown', value, name: coll.name, roundId };
+  }
+
+  /** Stock gifts the userbot must send now. */
+  userbotJobs() {
+    return this.sql
+      .exec(`SELECT * FROM orders WHERE source = 'userbot' AND status = 'bought' ORDER BY created_at LIMIT 20`)
+      .toArray()
+      .map((o) => ({
+        orderId: String(o.id),
+        recipientId: Number(o.user_id),
+        recipientUsername: (this.userRow(Number(o.user_id))?.username as string | null) ?? null,
+        msgId: Number(o.nft_id),
+        name: String(o.name),
+        number: o.gift_number === null ? null : Number(o.gift_number),
+        attempts: Number(o.attempts),
+      }));
+  }
+
+  /**
+   * The userbot's report on a job. Sent: delivered. Failed for good (the gift
+   * is gone, or five tries failed): tickets back, and the gift stays in stock
+   * only if the userbot still holds it.
+   */
+  async userbotDone(orderId: string, r: { ok: boolean; reason?: string; final?: boolean; stillOwned?: boolean }): Promise<{ status: string } | null> {
+    const nowSec = Math.floor(Date.now() / 1000);
+    const o = this.sql.exec(`SELECT * FROM orders WHERE id = ? AND source = 'userbot'`, orderId).toArray()[0];
+    if (!o) return null;
+    if (o.status !== 'bought') return { status: String(o.status) };
+    if (r.ok) {
+      this.setOrder(orderId, { status: 'delivered', note: null }, nowSec);
+      this.sql.exec(`UPDATE stock SET status = 'gone' WHERE id = ?`, o.stock_id);
+      this.pileChanged();
+      await notify(
+        this.env,
+        Number(o.user_id),
+        `🎁 <b>${o.name}${o.gift_number ? ` #${o.gift_number}` : ''}</b> уже у вас в Telegram — загляните в профиль, раздел «Подарки».`,
+        'Мои подарки',
+      );
+      return { status: 'delivered' };
+    }
+    const attempts = Number(o.attempts) + 1;
+    if (r.final || attempts >= 5) {
+      this.refund(o, `userbot: ${r.reason ?? 'failed'}`, nowSec);
+      this.sql.exec(`UPDATE stock SET status = ?, order_id = NULL WHERE id = ?`, r.stillOwned === false ? 'gone' : 'available', o.stock_id);
+      this.pileChanged();
+      return { status: 'refunded' };
+    }
+    this.setOrder(orderId, { attempts, note: r.reason ?? null }, nowSec);
+    return { status: 'bought' };
   }
 
   placeBuy(
@@ -1909,6 +2293,11 @@ export class Bank extends DurableObject<Env> {
   }
 
   private refund(o: Row, reason: string, nowSec: number): void {
+    if (o.kind === 'pile') {
+      // A restock the house could not buy: the throw already counted, nobody is owed.
+      this.setOrder(String(o.id), { status: 'refunded', note: reason }, nowSec);
+      return;
+    }
     this.ctx.storage.transactionSync(() => {
       this.setOrder(String(o.id), { status: 'refunded', note: reason }, nowSec);
       // Buy orders return the price paid; a won Lucky Buy returns the full value of the prize.
@@ -1971,6 +2360,26 @@ export class Bank extends DurableObject<Env> {
       return;
     }
 
+    if (o.status === 'bought' && o.kind === 'pile') {
+      const s = this.snapshot();
+      const c = s?.items.find((x) => x.id === o.collection_id);
+      this.ctx.storage.transactionSync(() => {
+        this.addStock(
+          'portals',
+          { id: String(o.collection_id), slug: String(o.slug), name: String(o.name), floor: c?.floor ?? microsToDecimal(Number(o.paid_gram ?? 0)) },
+          o.gift_number === null ? null : Number(o.gift_number),
+          String(o.nft_id),
+          0,
+          Number(o.user_id),
+          'available',
+          nowSec,
+        );
+        this.setOrder(id, { status: 'stocked' }, nowSec);
+      });
+      this.pileChanged();
+      return;
+    }
+
     if (o.status === 'bought') {
       if (attempts >= 5) return this.attention(o, 'withdraw failed 5 times', nowSec);
       const wid = await portals.withdraw(env, String(o.nft_id), Number(o.user_id));
@@ -1984,6 +2393,7 @@ export class Bank extends DurableObject<Env> {
       const s = await portals.withdrawalStatus(env, Number(o.withdrawal_id));
       if (s.status === 'completed') {
         this.setOrder(id, { status: 'delivered', note: null }, nowSec);
+        if (o.stock_id) this.sql.exec(`UPDATE stock SET status = 'gone' WHERE id = ?`, o.stock_id);
         await notify(
           env,
           Number(o.user_id),
@@ -2005,18 +2415,33 @@ export class Bank extends DurableObject<Env> {
 
   /** Safety net run by cron: an active order always has an alarm coming. */
   async ensureAlarm(): Promise<boolean> {
-    const next = this.sql.exec(`SELECT MIN(next_at) AS t FROM orders WHERE status IN ${ACTIVE}`).one().t as number | null;
-    if (next === null || (await this.ctx.storage.getAlarm()) !== null) return false;
-    await this.ctx.storage.setAlarm(Math.max(Date.now() + 1000, Number(next) * 1000));
+    if ((await this.ctx.storage.getAlarm()) !== null) return false;
+    return this.scheduleAlarm(1000);
+  }
+
+  /** The next thing the alarm must do: an order step or the end of a pile round. */
+  private nextWake(): number | null {
+    const order = this.sql.exec(`SELECT MIN(next_at) AS t FROM orders WHERE ${DRIVEN}`).one().t as number | null;
+    const pile = this.pile.endsAt();
+    const times = [order, pile].filter((t): t is number => t !== null).map(Number);
+    return times.length ? Math.min(...times) * 1000 : null;
+  }
+
+  /** Sets the alarm to the next wake, no sooner than `minDelayMs` from now. */
+  private scheduleAlarm(minDelayMs: number): boolean {
+    const at = this.nextWake();
+    if (at === null) return false;
+    void this.ctx.storage.setAlarm(Math.max(Date.now() + minDelayMs, at));
     return true;
   }
 
   async alarm(): Promise<void> {
+    this.settlePile();
     const deadline = Date.now() + 20_000;
     for (;;) {
       const nowSec = Math.floor(Date.now() / 1000);
       const o = this.sql
-        .exec(`SELECT * FROM orders WHERE status IN ${ACTIVE} AND next_at <= ? ORDER BY next_at LIMIT 1`, nowSec)
+        .exec(`SELECT * FROM orders WHERE ${DRIVEN} AND next_at <= ? ORDER BY next_at LIMIT 1`, nowSec)
         .toArray()[0];
       if (!o || Date.now() > deadline) break;
       try {
@@ -2032,12 +2457,8 @@ export class Bank extends DurableObject<Env> {
       }
       await sleep(PORTALS_GAP_MS);
     }
-    const next = this.sql
-      .exec(`SELECT MIN(next_at) AS t FROM orders WHERE status IN ${ACTIVE}`)
-      .one().t as number | null;
-    if (next !== null) {
-      await this.ctx.storage.setAlarm(Math.max(Date.now() + PORTALS_GAP_MS, Number(next) * 1000));
-    }
+    this.settlePile();
+    this.scheduleAlarm(PORTALS_GAP_MS);
   }
 
   /** Counts AdsGram's server callbacks, so we can see whether its Reward URLs fire at all. */
@@ -2112,7 +2533,7 @@ export class Bank extends DurableObject<Env> {
         this.setOrder(orderId, { next_at: notBeforeSec, note: 'owner test' }, nowSec);
         return orderId;
       });
-      void this.ctx.storage.setAlarm(notBeforeSec * 1000);
+      this.scheduleAlarm(50);
       return { ok: true, value: { order: this.toOrder(this.sql.exec('SELECT * FROM orders WHERE id = ?', id).one()) } };
     } catch (e) {
       return this.placeError(e);

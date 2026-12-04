@@ -1,5 +1,5 @@
 import type { Icon as PhIcon } from '@phosphor-icons/react';
-import { BombIcon, ChartLineUpIcon, CherriesIcon, I, JarIcon, PokerChipIcon, RocketIcon, ShieldCheckIcon, SpadeIcon, TriangleIcon } from '../icons';
+import { BombIcon, ChartLineUpIcon, CherriesIcon, I, JarIcon, PokerChipIcon, RocketIcon, ShieldCheckIcon, SpadeIcon, StackIcon, TriangleIcon } from '../icons';
 import { setState, type Game } from '../store';
 import { InfoButton, Screen } from '../ui';
 
@@ -15,9 +15,12 @@ interface Mode {
   /** Card felt and the icon's accent. */
   felt: [string, string];
   accent: string;
+  /** Spans the whole row: the featured mode. */
+  wide?: boolean;
 }
 
 const MODES: Mode[] = [
+  { id: 'pile', name: 'Пелимида', pitch: 'Кидай подарки, бери роялти', stat: 'Роялти 40%', kind: 'PvP', icon: StackIcon, felt: ['#5b2a86', '#2f1650'], accent: '#c99bff', wide: true },
   { id: 'roulette', name: 'Рулетка', pitch: 'Общий стол, до ×14', stat: 'RTP 93,3%', kind: 'Стол', icon: PokerChipIcon, felt: ['#0f5a3c', '#0a3a28'], accent: '#5cf2b0' },
   { id: 'honeypot', name: 'Honeypot', pitch: 'Банк забирает один', stat: 'Комиссия 5%', kind: 'PvP', icon: JarIcon, felt: ['#6a4a0a', '#3b2806'], accent: '#ffc547' },
   { id: 'poker', name: 'Видеопокер', pitch: 'Jacks or Better', stat: 'RTP 97,3%', kind: 'Соло', icon: SpadeIcon, felt: ['#1c3f8a', '#132a5c'], accent: '#8fb4ff' },
@@ -46,7 +49,7 @@ export function Games() {
             key={m.id}
             type="button"
             onClick={() => setState({ game: m.id })}
-            className="press group relative flex h-[164px] flex-col justify-between overflow-hidden rounded-card border border-white/10 p-3.5 text-left"
+            className={`press group relative flex flex-col justify-between overflow-hidden rounded-card border border-white/10 p-3.5 text-left ${m.wide ? 'col-span-2 h-[136px]' : 'h-[164px]'}`}
             style={{ background: `radial-gradient(120% 90% at 100% 0%, ${m.felt[0]}, ${m.felt[1]} 70%)` }}
           >
             {/* The game's icon, big and faint in the corner, and crisp at the top. */}
